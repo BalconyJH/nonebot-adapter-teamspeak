@@ -64,7 +64,8 @@ jobs:
       - *uv
       - name: Select Python for PyO3
         run: |
-          python_bin=$(uv python find 3.12)
+          uv python install --no-bin 3.12
+          python_bin=$(uv python find --managed-python --no-project 3.12)
           echo "PYO3_PYTHON=$python_bin" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$("$python_bin" -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))'):${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
       - run: cargo clippy --locked --all-targets -- -D warnings
