@@ -1,0 +1,139 @@
+import asyncio
+from collections.abc import AsyncIterator
+
+from nonebot.config import Config as NoneBotConfig
+from nonebot.config import Env
+from nonebot.drivers.none import Driver
+from nonebot.exception import ActionFailed, ApiNotAvailable, NetworkError
+from nonebug import App
+import pytest
+import pytest_asyncio
+from pytest_mock import MockerFixture, MockType
+
+from nonebot.adapters.teamspeak import Adapter, Bot, ClientConfig, Config, MessageEvent
+from nonebot.adapters.teamspeak import adapter as adapter_module
+from nonebot.adapters.teamspeak import bot as bot_module
+
+
+@pytest_asyncio.fixture(loop_scope="function")
+async def connection(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[Bot, MockType]]:
+    client = ClientConfig(self_id="demo", address="localhost", reconnect_interval=0.01)
+    config = Config(teamspeak_clients=[client])
+    monkeypatch.setattr(adapter_module, "get_plugin_config", mocker.Mock(return_value=config))
+    monkeypatch.setattr(adapter_module, "load_identity", mocker.Mock(return_value="identity"))
+    driver = Driver(Env(), NoneBotConfig(_env_file=None))
+    adapter = Adapter(driver)
+    connected: asyncio.Queue[Bot] = asyncio.Queue()
+    sessions: list[MockType] = []
+
+    async def connect(**kwargs: object) -> MockType:
+        inbox: asyncio.Queue[object] = asyncio.Queue()
+
+        async def receive() -> object:
+            payload = await inbox.get()
+            if payload is None:
+                raise ConnectionError("disconnected")
+            return payload
+
+        session = mocker.Mock(
+            client_id=len(sessions) + 1,
+            channel_id=42,
+            nickname="Bot",
+            server_version="3.13.9",
+            uid="bot",
+            recv=receive,
+            close=mocker.AsyncMock(),
+            send_channel=mocker.AsyncMock(),
+            send_private=mocker.AsyncMock(),
+            inbox=inbox,
+            connected=connected,
+        )
+        sessions.append(session)
+        return session
+
+    monkeypatch.setattr(adapter_module._native, "connect", connect)
+    register = adapter.bot_connect
+
+    def on_connect(bot: Bot) -> None:
+        register(bot)
+        connected.put_nowait(bot)
+
+    monkeypatch.setattr(adapter, "bot_connect", on_connect)
+    async with driver._lifespan:
+        bot = await asyncio.wait_for(connected.get(), 3)
+        assert driver.bots["demo"] is bot
+        yield bot, sessions[0]
+    assert not adapter.bots and not driver.bots
+    for session in sessions:
+        session.close.assert_awaited_once()
+
+
+async def test_dispatch_and_reply(
+    connection: tuple[Bot, MockType], mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bot, session = connection
+    events: asyncio.Queue[tuple[Bot, MessageEvent]] = asyncio.Queue()
+
+    async def dispatch(current: Bot, event: MessageEvent) -> None:
+        await events.put((current, event))
+
+    monkeypatch.setattr(bot_module, "handle_event", dispatch)
+    before, after = mocker.AsyncMock(), mocker.AsyncMock()
+    monkeypatch.setattr(Bot, "_calling_api_hook", {before})
+    monkeypatch.setattr(Bot, "_called_api_hook", {after})
+    session.inbox.put_nowait((42, 2, 9, "peer", None, "invalid"))
+    for mode in (2, 1):
+        session.inbox.put_nowait((42, mode, 9, "peer", "Alice", "/ping"))
+        current, event = await asyncio.wait_for(events.get(), 3)
+        assert current is bot and event.get_plaintext() == "/ping"
+        await bot.send(event, "pong", at_sender=True)
+    session.send_channel.assert_awaited_once_with(42, "@Alice pong")
+    session.send_private.assert_awaited_once_with(9, "pong", "peer")
+    assert before.await_count == after.await_count == 2
+
+
+async def test_reconnect(connection: tuple[Bot, MockType]) -> None:
+    bot, session = connection
+    session.inbox.put_nowait(None)
+    current = await asyncio.wait_for(session.connected.get(), 3)
+    assert current.client_id != bot.client_id
+    with pytest.raises(NetworkError):
+        await bot.get_channel_list()
+
+
+async def test_api_errors(connection: tuple[Bot, MockType]) -> None:
+    bot, session = connection
+    with pytest.raises(ApiNotAvailable):
+        await bot.call_api("unknown")
+    with pytest.raises(ValueError):
+        await bot.send_private_message(0, "hello")
+    with pytest.raises(ValueError):
+        await bot.send_channel_message("")
+    with pytest.raises(ActionFailed):
+        await bot.send_channel_message("hello", channel_id=43)
+    session.send_channel.assert_not_awaited()
+    session.send_channel.side_effect = OSError("closed")
+    session.send_private.side_effect = RuntimeError("refused")
+    with pytest.raises(NetworkError):
+        await bot.send_channel_message("hello")
+    with pytest.raises(ActionFailed):
+        await bot.send_private_message(9, "hello")
+
+
+async def test_private_message_api(app: App, mocker: MockerFixture) -> None:
+    async with app.test_api() as context:
+        adapter = context.create_adapter(base=Adapter)
+        bot = context.create_bot(
+            base=Bot,
+            adapter=adapter,
+            self_id="demo",
+            session=mocker.Mock(client_id=1, uid="bot", server_version="3.13.9"),
+        )
+        context.should_call_api(
+            "send_private_message",
+            {"client_id": 9, "message": "pong", "uid": "peer"},
+            adapter=adapter,
+        )
+        await bot.send_private_message(9, "pong", uid="peer")
