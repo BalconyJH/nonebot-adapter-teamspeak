@@ -1,0 +1,39 @@
+[project]
+site_name = "NoneBot TeamSpeak"
+site_description = "NoneBot TeamSpeak 适配器 0.1.0 中文文档"
+use_directory_urls = false
+
+nav = [
+  { "快速开始" = "index.md" },
+  { "配置与兼容性" = "configuration.md" },
+  { "插件接口" = "api.md" },
+]
+
+[project.theme]
+variant = "modern"
+language = "zh"
+font = false
+favicon = "assets/mark.svg"
+logo = "assets/mark.svg"
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.top",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "切换到深色模式"
+
+[[project.theme.palette]]
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "切换到浅色模式"
+
+[project.markdown_extensions]
+tables = {}
+toc.permalink = true
+pymdownx.highlight = {}
+pymdownx.superfences = {}
