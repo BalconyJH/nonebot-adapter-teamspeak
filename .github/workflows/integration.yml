@@ -29,7 +29,12 @@ jobs:
           test -n "$TS_TEST_ADDRESS"
           test "$TS_TEST_CHANNEL" -gt 0
           test "ts${TS_TEST_VERSION%%.*}" = "$SERVER"
-      - run: uv sync --locked
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dist-manylinux_x86_64
+          path: wheelhouse
+      - run: uv sync --locked --no-install-project
+      - run: uv pip install --no-deps wheelhouse/*.whl
       - run: uv run --no-sync pytest -xq tests/test_live.py
         env:
           TS_TEST_ADDRESS: ${{ secrets.TS_TEST_ADDRESS }}
