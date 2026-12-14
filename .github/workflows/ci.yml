@@ -204,12 +204,36 @@ jobs:
       id-token: write
     uses: ./.github/workflows/docs.yml
 
-  release:
+  pypi:
     needs: pass
     if: >-
       !cancelled() && needs.pass.result == 'success' && github.event_name == 'push' &&
       github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - &download-dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - run: |
+          test "$(find dist -name '*.whl' | wc -l)" -eq 4
+          test "$(find dist -name '*.tar.gz' | wc -l)" -eq 1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          skip-existing: true
+
+  release:
+    needs: pypi
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
-    uses: ./.github/workflows/release.yml
+    steps:
+      - *download-dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
