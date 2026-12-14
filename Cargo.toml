@@ -13,4 +13,4 @@ pyo3 = { version = "0.30", features = ["abi3-py312"] }
 pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
 tokio = { version = "1", features = ["sync", "time"] }
 tsclient-rs = "0.4.0"
-p256 = "0.13"
+p256 = "0.14"
