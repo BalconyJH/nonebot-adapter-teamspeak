@@ -36,9 +36,6 @@ class ChannelClient:
 class Bot(BaseBot):
     """一个 TeamSpeak 登录会话。断线重连后会获得新的 Bot 对象。"""
 
-    if TYPE_CHECKING:
-        adapter: Adapter  # pyrefly: ignore[bad-override-mutable-attribute]
-
     def __init__(self, adapter: "Adapter", self_id: str, session: Session):
         super().__init__(adapter, self_id)
         self._session = session
