@@ -6,6 +6,8 @@
 
 需要 Python 3.12+。包发布至 PyPI 后，使用 `uv add nonebot-adapter-teamspeak` 或 `python -m pip install nonebot-adapter-teamspeak` 安装。匹配平台的 Wheel 已包含原生扩展，无需本地编译。
 
+预编译 Wheel 覆盖 Linux（x86_64、ARM64）、Windows（x64）和 macOS（仅 Apple Silicon）。
+
 ### 安装本地 Wheel
 
 1. 打开 [GitHub Actions](https://github.com/BalconyJH/nonebot-adapter-teamspeak/actions/workflows/ci.yml)，选择 `main` 分支有成功构建记录的一次运行。

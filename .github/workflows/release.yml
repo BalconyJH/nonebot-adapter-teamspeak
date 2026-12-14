@@ -14,7 +14,7 @@ jobs:
           merge-multiple: true
           path: dist
       - run: |
-          test "$(find dist -name '*.whl' | wc -l)" -eq 5
+          test "$(find dist -name '*.whl' | wc -l)" -eq 4
           test "$(find dist -name '*.tar.gz' | wc -l)" -eq 1
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         with:

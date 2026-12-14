@@ -106,7 +106,6 @@ jobs:
         include:
           - { runner: ubuntu-24.04-arm, target: manylinux_aarch64 }
           - { runner: windows-latest, target: win_amd64 }
-          - { runner: macos-15-intel, target: macosx_x86_64 }
           - { runner: macos-15, target: macosx_arm64 }
     uses: ./.github/workflows/build.yml
     with:
