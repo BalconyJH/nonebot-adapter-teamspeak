@@ -1,4 +1,5 @@
 [project]
+site_url = "https://balconyjh.github.io/nonebot-adapter-teamspeak/"
 site_name = "NoneBot TeamSpeak"
 site_description = "NoneBot TeamSpeak 适配器 0.1.0 中文文档"
 use_directory_urls = false

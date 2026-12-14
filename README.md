@@ -8,7 +8,7 @@
 
 _✨ 让 NoneBot2 加入你的 TeamSpeak 频道 ✨_
 
-[快速开始](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/index.md) · [配置与 Docker 部署](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/configuration.md) · [插件开发](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/api.md)
+[快速开始](https://balconyjh.github.io/nonebot-adapter-teamspeak/) · [配置与 Docker 部署](https://balconyjh.github.io/nonebot-adapter-teamspeak/configuration.html) · [插件开发](https://balconyjh.github.io/nonebot-adapter-teamspeak/api.html)
 
 </div>
 
@@ -39,7 +39,7 @@ uv add nonebot-adapter-teamspeak
 python -m pip install nonebot-adapter-teamspeak
 ```
 
-首次发布前，可以从 [GitHub Actions](https://github.com/BalconyJH/nonebot-adapter-teamspeak/actions/workflows/ci.yml) 下载对应平台的 Wheel，见[安装步骤](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/index.md#安装本地-wheel)。
+首次发布前，可以从 [GitHub Actions](https://github.com/BalconyJH/nonebot-adapter-teamspeak/actions/workflows/ci.yml) 下载对应平台的 Wheel，见[安装步骤](https://balconyjh.github.io/nonebot-adapter-teamspeak/#wheel)。
 
 ## 接入 NoneBot
 
@@ -58,7 +58,7 @@ nonebot.get_driver().register_adapter(Adapter)
 TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"127.0.0.1:9987","nickname":"NoneBot"}]
 ```
 
-重启后，频道成员列表里会出现 `NoneBot`。试试[写一个回复命令](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/api.md)，让它在频道和私聊中回应 `/hello`。
+重启后，频道成员列表里会出现 `NoneBot`。试试[写一个回复命令](https://balconyjh.github.io/nonebot-adapter-teamspeak/api.html)，让它在频道和私聊中回应 `/hello`。
 
 ## 致谢
 
