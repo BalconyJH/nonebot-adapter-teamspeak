@@ -1,0 +1,5 @@
+# Join the existing TeamSpeak server's user-defined network.
+networks:
+  default:
+    external: true
+    name: ${TS_NETWORK:?Set TS_NETWORK to the existing Docker network name}

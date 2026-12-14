@@ -1,0 +1,15 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        format: raw
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - identities:/app/.teamspeak
+
+volumes:
+  identities:
