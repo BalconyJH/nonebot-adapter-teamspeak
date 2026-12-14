@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+import ipaddress
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+from tempfile import NamedTemporaryFile
+from typing import Self
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.IGNORECASE)
+_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.IGNORECASE)
+
+
+class ClientConfig(BaseModel):
+    """一个 TeamSpeak 客户端。self_id 同时用于默认身份文件名。"""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, hide_input_in_errors=True)
+
+    self_id: str
+    address: str
+    direct: bool = False
+    nickname: str = Field(default="NoneBot", min_length=1)
+    server_password: SecretStr | None = None
+    channel_id: int | None = Field(default=None, gt=0, le=2**64 - 1)
+    channel_password: SecretStr | None = None
+    identity_file: Path | None = None
+    security_level: int = Field(default=8, ge=0, le=20)
+    connect_timeout: float = Field(default=20, gt=0)
+    reconnect_interval: float = Field(default=5, gt=0)
+
+    @field_validator("self_id")
+    @classmethod
+    def validate_self_id(cls, value: str) -> str:
+        value = value.strip()
+        if (
+            not value
+            or value.endswith(".")
+            or _RESERVED.match(value)
+            or len(f"{value}.identity".encode()) > 255
+            or any(ord(ch) < 32 or ch in '<>:"/\\|?*' for ch in value)
+        ):
+            raise ValueError("self_id must be a safe file name")
+        return value
+
+    @field_validator("address")
+    @classmethod
+    def validate_address(cls, value: str) -> str:
+        value = value.strip()
+        parsed = urlsplit(f"//{value}")
+        host = parsed.hostname
+        if (
+            not host
+            or any(ch.isspace() or ch in "/@?#" for ch in value)
+            or value.endswith(":")
+            or parsed.port == 0
+        ):
+            raise ValueError("Expected a host with an optional port")
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            domain = host.removesuffix(".").encode("idna").decode("ascii")
+            if (
+                len(domain) > 253
+                or re.fullmatch(r"[\d.]+", domain)
+                or not all(_LABEL.fullmatch(label) for label in domain.split("."))
+            ):
+                raise ValueError("Invalid host name") from None
+        return value
+
+    async def connect_address(self) -> str:
+        """直连时每次重连都重新解析，避免将 Docker 服务名提交给昵称查询。"""
+        if not self.direct:
+            return self.address
+        parsed = urlsplit(f"//{self.address}")
+        host = parsed.hostname
+        if not host:
+            raise ValueError("Missing TeamSpeak host")
+        port = parsed.port or 9987
+        addresses = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_DGRAM)
+        if not addresses:
+            raise OSError(f"No UDP address for {host}")
+        # Prefer IPv4 when localhost also resolves to ::1.
+        family, _, _, _, endpoint = next(
+            (item for item in addresses if item[0] == socket.AF_INET), addresses[0]
+        )
+        ip = endpoint[0]
+        return f"[{ip}]:{port}" if family == socket.AF_INET6 else f"{ip}:{port}"
+
+
+class Config(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+    teamspeak_clients: list[ClientConfig] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_unique_self_ids(self) -> Self:
+        ids = [client.self_id for client in self.teamspeak_clients]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate TeamSpeak self_id")
+        return self
+
+
+def _read_identity(path: Path) -> str:
+    if path.is_symlink():
+        raise ValueError(f"Identity file must not be a symlink: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), encoding="utf-8") as file:
+        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+            raise ValueError(f"Not a regular identity file: {path}")
+        identity = file.read().strip()
+    if not identity:
+        raise ValueError(f"Identity file is empty: {path}")
+    return identity
+
+
+def load_identity(config: ClientConfig, generate: Callable[[int], str]) -> str:
+    """只在首次登录时生成密钥。并发启动时也不会覆盖另一进程的身份。"""
+    path = config.identity_file or Path(".teamspeak") / f"{config.self_id}.identity"
+    if path.parent.is_symlink():
+        raise ValueError(f"Identity directory must not be a symlink: {path.parent}")
+    try:
+        return _read_identity(path)
+    except FileNotFoundError:
+        pass
+
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    identity = generate(config.security_level)
+    if not identity.strip():
+        raise ValueError("Generated identity must not be empty")
+    # Publish a complete, owner-only file in one step. link() never replaces a name.
+    with NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8") as temp:
+        temp.write(identity)
+        temp.flush()
+        os.fsync(temp.fileno())
+        try:
+            os.link(temp.name, path)
+        except FileExistsError:
+            return _read_identity(path)
+    return identity

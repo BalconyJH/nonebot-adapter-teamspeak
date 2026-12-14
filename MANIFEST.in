@@ -1,0 +1,7 @@
+include Cargo.toml Cargo.lock
+recursive-include src *.rs
+include .env.example .python-version uv.lock
+include examples/bot.py
+include zensical.toml
+recursive-include docs *.md *.svg
+include tests/conftest.py

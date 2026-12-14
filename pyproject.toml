@@ -1,0 +1,102 @@
+[project]
+name = "nonebot-adapter-teamspeak"
+description = "TeamSpeak channel and private text chat adapter for NoneBot2"
+version = "0.1.0"
+requires-python = ">=3.12"
+readme = "README.md"
+dependencies = ["nonebot2>=2.5.0,<3", "pydantic>=2.10,<3"]
+
+[build-system]
+requires = ["setuptools>=80", "setuptools-rust>=1.12,<2"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["nonebot.adapters.teamspeak"]
+package-dir = { "nonebot.adapters.teamspeak" = "nonebot/adapters/teamspeak" }
+
+[tool.setuptools.package-data]
+"nonebot.adapters.teamspeak" = ["py.typed", "*.pyi"]
+
+[tool.distutils.bdist_wheel]
+py-limited-api = "cp312"
+
+[[tool.setuptools-rust.ext-modules]]
+target = "nonebot.adapters.teamspeak._native"
+binding = "PyO3"
+args = ["--locked"]
+py-limited-api = true
+
+[dependency-groups]
+docs = ["zensical>=0.1.6,<0.2"]
+dev = [
+    "nonebug>=0.4.4,<0.5",
+    "pyrefly>=1.5.3",
+    "pytest>=8.4",
+    "pytest-asyncio>=1.1",
+    "pytest-cov>=7.1.0",
+    "pytest-mock>=3.17.0",
+    "ruff>=0.15.2",
+    "ty>=0.0.34",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["build", "site", "target"]
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "I", "N", "UP", "YTT", "ASYNC", "S", "B", "A", "C4",
+    "DTZ", "T10", "FA", "ICN", "PIE", "T20", "PYI", "Q", "RSE", "RET",
+    "SIM", "TID", "PTH", "PGH", "FLY", "PERF", "FURB", "RUF",
+]
+ignore = ["E501", "RUF001", "RUF002", "RUF003", "S101", "S105", "SIM108"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["nonebot.adapters.teamspeak", "tests"]
+extra-standard-library = ["typing_extensions"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"unittest".msg = "Use pytest and the pytest-mock mocker fixture."
+
+[tool.ruff.lint.pyupgrade]
+keep-runtime-typing = true
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.ty.src]
+include = ["nonebot", "tests", "examples"]
+
+[tool.ty.rules]
+deprecated = "ignore"
+
+[tool.pyrefly]
+preset = "strict"
+search-path = ["."]
+python-version = "3.12"
+project-includes = ["nonebot/**/*.py", "nonebot/**/*.pyi", "tests/**/*.py", "examples/**/*.py"]
+
+[tool.pyrefly.errors]
+unused-coroutine = "error"
+missing-override-decorator = "error"
+non-exhaustive-match = "error"
+unused-ignore = "error"
+redundant-cast = "warn"
+unreachable = "warn"
+deprecated = "warn"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "session"
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "src/**/*.rs" },
+]

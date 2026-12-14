@@ -1,0 +1,95 @@
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, override
+
+from nonebot.exception import ActionFailed
+from nonebot.message import handle_event
+
+from nonebot.adapters import Bot as BaseBot
+from nonebot.adapters import Event as BaseEvent
+from nonebot.adapters import Message as BaseMessage
+from nonebot.adapters import MessageSegment as BaseSegment
+
+from ._native import Session
+from .event import ChannelMessageEvent, MessageEvent, PrivateMessageEvent
+from .message import Message, MessageSegment
+
+if TYPE_CHECKING:
+    from .adapter import Adapter
+
+type Content = str | Message | MessageSegment
+
+
+@dataclass(frozen=True, slots=True)
+class Channel:
+    channel_id: int
+    parent_id: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChannelClient:
+    client_id: int
+    nickname: str
+    uid: str | None
+
+
+class Bot(BaseBot):
+    """一个 TeamSpeak 登录会话。断线重连后会获得新的 Bot 对象。"""
+
+    if TYPE_CHECKING:
+        adapter: Adapter  # pyrefly: ignore[bad-override-mutable-attribute]
+
+    def __init__(self, adapter: "Adapter", self_id: str, session: Session):
+        super().__init__(adapter, self_id)
+        self._session = session
+        self.client_id = session.client_id
+        self.uid = session.uid
+        self.server_version = session.server_version
+
+    @property
+    def channel_id(self) -> int:
+        return self._session.channel_id
+
+    @property
+    def nickname(self) -> str:
+        return self._session.nickname
+
+    async def handle_event(self, event: MessageEvent) -> None:
+        await handle_event(self, event)
+
+    @override
+    async def send(
+        self, event: BaseEvent, message: str | BaseMessage[Any] | BaseSegment[Any], **kwargs: Any
+    ) -> None:
+        """回复事件来源。频道消息可通过 at_sender=True 添加昵称前缀。"""
+        if not isinstance(event, MessageEvent) or event.self_id != self.self_id:
+            raise ValueError("Expected a TeamSpeak message addressed to this bot")
+        if event.client_id != self.client_id:
+            raise ActionFailed(self.type, "Event belongs to an earlier connection")
+        if isinstance(event, PrivateMessageEvent):
+            await self.send_private_message(
+                event.invoker_id, str(message), uid=event.invoker_uid or None
+            )
+        elif isinstance(event, ChannelMessageEvent):
+            prefix = f"@{event.invoker_name} " if kwargs.get("at_sender") else ""
+            await self.send_channel_message(prefix + str(message), channel_id=event.channel_id)
+        else:
+            raise ValueError("Unknown TeamSpeak message type")
+
+    async def send_channel_message(
+        self, message: Content, *, channel_id: int | None = None
+    ) -> None:
+        """向当前频道发送文本。指定 channel_id 时会校验当前频道。"""
+        await self.call_api("send_channel_message", message=message, channel_id=channel_id)
+
+    async def send_private_message(
+        self, client_id: int, message: Content, *, uid: str | None = None
+    ) -> None:
+        """按在线客户端编号发送私聊。可附带 UID 检查可见用户的身份。"""
+        await self.call_api("send_private_message", client_id=client_id, message=message, uid=uid)
+
+    async def get_channel_list(self) -> list[Channel]:
+        return await self.call_api("get_channel_list")
+
+    async def get_channel_clients(self) -> list[ChannelClient]:
+        return await self.call_api("get_channel_clients")
