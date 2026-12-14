@@ -1,38 +1,71 @@
-# nonebot-adapter-teamspeak
+<p align="center">
+  <img src="docs/assets/mark.svg" width="180" height="180" alt="NoneBot × TeamSpeak">
+</p>
 
-让 NoneBot2 以普通客户端身份收发 TeamSpeak 频道文字和私聊。无需 ServerQuery 账号。已验证 TS3 Server 3.13.8、3.13.9 和 TS6 Server 6.0.0-beta15。
+<div align="center">
 
-[快速开始](docs/index.md) · [配置与兼容性](docs/configuration.md) · [插件接口](docs/api.md)
+# NoneBot-Adapter-TeamSpeak
 
-## Docker 部署
+_✨ 让 NoneBot2 加入你的 TeamSpeak 频道 ✨_
 
-已有 TeamSpeak 容器时，在 `.env` 中按 [.env.docker.example](.env.docker.example) 设置现有 Docker 网络名和 TeamSpeak 服务名。使用容器内的 UDP 端口，设置 `"direct":true`。
+[快速开始](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/index.md) · [配置与 Docker 部署](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/configuration.md) · [插件开发](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/api.md)
+
+</div>
+
+这个适配器让 NoneBot2 以普通客户端身份连接 TeamSpeak 3 或 6，无需安装 TeamSpeak 桌面客户端，也无需 ServerQuery 账号。
+
+## 支持矩阵
+
+| 功能 | TeamSpeak 3 | TeamSpeak 6 | 说明 |
+| --- | :---: | :---: | --- |
+| 频道文字 | ✅ | ✅ | 在当前频道收发消息 |
+| 私聊 | ✅ | ✅ | 与在线用户收发文字消息 |
+| 频道查询 | ✅ | ✅ | 获取频道列表和当前频道的可见成员 |
+| 身份保存 | ✅ | ✅ | 首次登录时生成身份，重启后复用 |
+| 断线重连 | ✅ | ✅ | 连接中断后自动重试 |
+| 多客户端 | ✅ | ✅ | 同一个 NoneBot 实例可连接多个频道，每个客户端同时加入一个频道 |
+| 语音通话 | ❌ | ❌ | |
+| 全服广播 | ❌ | ❌ | |
+
+## 安装
+
+需要 Python 3.12+。安装适合当前平台的预编译 Wheel 时无需 Rust。
+
+包发布到 PyPI 后，在已有的 NoneBot 项目中任选一种方式安装：
 
 ```sh
-docker compose -f compose.yaml -f compose.network.yaml up -d --build
+uv add nonebot-adapter-teamspeak
+# 或
+python -m pip install nonebot-adapter-teamspeak
 ```
 
-连接宿主机或远端服务器时使用 `docker compose up -d --build`。地址选择、网络别名和身份卷见[本机和 Docker 互联](docs/configuration.md#本机和-docker-互联)。
+首次发布前，可以从 [GitHub Actions](https://github.com/BalconyJH/nonebot-adapter-teamspeak/actions/workflows/ci.yml) 下载对应平台的 Wheel，见[安装步骤](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/index.md#安装本地-wheel)。
 
-## 本地开发
+## 接入 NoneBot
 
-源码构建需要 Python 3.12+、uv 和稳定版 Rust。运行示例前，将 `.env.example` 复制为 `.env` 并设置服务器地址。
+在 `nonebot.init()` 之后、`nonebot.run()` 之前注册适配器：
 
-```sh
-uv run --locked python examples/bot.py
-uv run --locked pytest -q
-uv run --locked --only-group docs zensical serve
+```python
+import nonebot
+from nonebot.adapters.teamspeak import Adapter
+
+nonebot.get_driver().register_adapter(Adapter)
 ```
 
-默认测试离线运行。仅在自有空频道中设置 `TS_TEST_ADDRESS` 和 `TS_TEST_CHANNEL`，运行 `uv run --locked pytest tests/test_live.py`。测试会登录两个客户端并实际发送消息。可选变量为 `TS_TEST_VERSION`、`TS_TEST_PASSWORD` 和 `TS_TEST_CHANNEL_PASSWORD`。
+在项目的 `.env` 中添加客户端配置，把 `address` 换成服务器地址和 UDP 端口：
 
-## 持续集成
+```dotenv
+TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"127.0.0.1:9987","nickname":"NoneBot"}]
+```
 
-[CI](.github/workflows/ci.yml) 按顺序执行静态检查、Rust 测试、pytest 与 NoneBug、Noneload、可选的真机测试、源码包及 Wheel 构建，最后验证 Docker 容器间的 UDP 收发及 Bot 握手。任一阶段失败会阻止后续阶段，同一矩阵中尚未完成的任务会被取消。分支保护可要求 `CI Pass` 通过。
+重启后，频道成员列表里会出现 `NoneBot`。试试[写一个回复命令](https://github.com/BalconyJH/nonebot-adapter-teamspeak/blob/main/docs/api.md)，让它在频道和私聊中回应 `/hello`。
 
-- 静态检查在 Python 3.12 上运行，使用 `uv sync --locked --no-install-project` 跳过原生扩展构建。pytest 与 Noneload 覆盖 Python 3.12、3.13 和 3.14。
-- 手动运行 CI 并勾选 `live` 后，分别使用 GitHub Environments `ts3` 和 `ts6`。各环境设置 Secret `TS_TEST_ADDRESS`，变量 `TS_TEST_CHANNEL` 和 `TS_TEST_VERSION`（完整版本号，例如 `3.13.9` 或 `6.0.0-beta15`）。需要密码时添加 Secrets `TS_TEST_PASSWORD` 和 `TS_TEST_CHANNEL_PASSWORD`。请使用独立空频道，测试会登录两个客户端并发送消息。
-- 每个平台从同一份 sdist 构建 Python 3.12+ 的 ABI3 Wheel，并在隔离环境中导入原生模块。支持 Linux x86_64 和 ARM64、Windows x64、macOS Intel 和 Apple Silicon。
-- 默认分支推送通过 CI 后部署文档。仓库的 Pages 发布源需要设为 GitHub Actions。
-- 推送与项目版本一致的标签（例如 `v0.1.0`）会在 CI 通过后发布到 PyPI，再创建 GitHub Release。请先配置 PyPI Trusted Publishing、GitHub 环境 `pypi` 和发布标签保护。发布任务复用本次 CI 验证过的构建产物。
-- [依赖审计](.github/workflows/audit.yml) 每周一运行，也可手动触发。Dependabot 每周检查 uv、Cargo 和 GitHub Actions 更新。
+## 致谢
+
+- [NoneBot2](https://github.com/nonebot/nonebot2) 提供了机器人框架和适配器接口。项目图标的设计参考了 [Adapter-QQ](https://github.com/nonebot/adapter-qq)。
+- [tsclient-rs](https://github.com/Dr1mH4X/tsclient-rs) 实现了 TeamSpeak 客户端协议，也感谢它的上游项目 [teamspeak-js](https://github.com/honeybbq/teamspeak-js)。
+- [PyO3](https://github.com/PyO3/pyo3) 让我们能在 Python 中调用 Rust 客户端。
+
+## 许可证
+
+本项目采用 [GNU Affero General Public License v3.0（AGPL-3.0）](LICENSE) 开源。
