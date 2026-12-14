@@ -1,0 +1,47 @@
+name: Docker networking
+on: workflow_call
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Build bot
+        run: |
+          cp .env.docker.example .env
+          docker compose build bot
+      - name: Verify UDP traffic to an existing service by name
+        run: |
+          docker network create voice_default
+          docker run -d --name listener --network voice_default --network-alias teamspeak \
+            python:3.12-slim-bookworm python -c '
+          import socket
+          with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+              sock.bind(("0.0.0.0", 9987))
+              sock.settimeout(60)
+              data, peer = sock.recvfrom(4096)
+              assert data == b"ping"
+              sock.sendto(b"pong", peer)
+              assert sock.recv(4096)
+          '
+          docker compose -f compose.yaml -f compose.network.yaml run --rm -T bot python -c '
+          import socket
+          with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+              sock.settimeout(10)
+              sock.connect(("teamspeak", 9987))
+              sock.send(b"ping")
+              assert sock.recv(4096) == b"pong"
+          '
+          docker compose -f compose.yaml -f compose.network.yaml up -d --no-build
+          test "$(docker wait listener)" = 0
+          docker compose -f compose.yaml -f compose.network.yaml exec -T bot test -s .teamspeak/demo.identity
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          docker compose -f compose.yaml -f compose.network.yaml logs bot
+          docker logs listener

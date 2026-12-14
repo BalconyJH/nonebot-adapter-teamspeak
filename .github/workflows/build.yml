@@ -1,0 +1,63 @@
+name: Distributions
+on: workflow_call
+permissions:
+  contents: read
+
+jobs:
+  sdist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990
+        with:
+          python-version: "3.12"
+      - run: uv build --sdist
+      - run: uvx twine check --strict dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dist-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  wheel:
+    name: Build and import / ${{ matrix.target }}
+    needs: sdist
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: ubuntu-latest, target: manylinux_x86_64 }
+          - { runner: ubuntu-24.04-arm, target: manylinux_aarch64 }
+          - { runner: windows-latest, target: win_amd64 }
+          - { runner: macos-15-intel, target: macosx_x86_64 }
+          - { runner: macos-15, target: macosx_arm64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dist-sdist
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990
+        with:
+          enable-cache: false
+          python-version: "3.12"
+      - name: Build from sdist and test installed wheel
+        run: uvx cibuildwheel==4.4.0 --only cp312-${{ matrix.target }} --output-dir wheelhouse ./*.tar.gz
+        env:
+          CIBW_BEFORE_ALL_LINUX: curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs -o /tmp/rustup.sh && sh /tmp/rustup.sh -y --profile minimal
+          CIBW_ENVIRONMENT_LINUX: 'PATH="/root/.cargo/bin:$PATH"'
+          CIBW_TEST_COMMAND: >-
+            python -I -c "from nonebot.adapters.teamspeak import Adapter, _native;
+            assert Adapter.get_name() == 'TeamSpeak' and _native.generate_identity(0)"
+      - run: uvx twine check --strict wheelhouse/*-cp312-abi3-*.whl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dist-${{ matrix.target }}
+          path: wheelhouse/*-cp312-abi3-*.whl
+          if-no-files-found: error

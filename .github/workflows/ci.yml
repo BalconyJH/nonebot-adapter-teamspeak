@@ -1,0 +1,157 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Run real TS3 and TS6 tests on dedicated servers
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  static:
+    name: Static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - &uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          python-version: "3.12"
+      - name: Check release tag
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
+      - run: uv sync --locked --no-install-project
+      - run: uv run --no-sync ruff check
+      - run: uv run --no-sync ruff format --check
+      - run: uv run --no-sync ty check
+      - run: uv run --no-sync pyrefly check
+      - run: cargo fmt --all --check
+      - run: uvx --from actionlint-py==1.7.12.25 actionlint .github/workflows/*.yml
+      - name: Validate Docker Compose
+        run: |
+          cp .env.docker.example .env
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.network.yaml config --quiet
+      - run: uv run --locked --only-group docs zensical build --strict
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        with:
+          path: site
+
+  rust:
+    name: Clippy and Rust tests
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *uv
+      - name: Select Python for PyO3
+        run: |
+          python_bin=$(uv python find 3.12)
+          echo "PYO3_PYTHON=$python_bin" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$("$python_bin" -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))'):${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  test:
+    name: pytest + NoneBug / Python ${{ matrix.python }}
+    needs: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix: &versions
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - *checkout
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+      - run: uv run --no-sync pytest -q -rs --maxfail=1 --cov=nonebot.adapters.teamspeak --cov-report=term-missing --cov-report=xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.python }}
+          path: coverage.xml
+          if-no-files-found: error
+
+  noneload:
+    name: Noneload / Python ${{ matrix.python }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix: *versions
+    steps:
+      - *checkout
+      - uses: BalconyJH/noneload@7af465a7f2d2fa2f7c227dc1fd9c065eed674109 # v1.0.1
+        with:
+          python-version: ${{ matrix.python }}
+          module-name: nonebot.adapters.teamspeak
+          project-link: nonebot-adapter-teamspeak
+          editable: "false"
+          load-dependencies: "false"
+
+  integration:
+    needs: noneload
+    if: github.event_name == 'workflow_dispatch' && inputs.live
+    uses: ./.github/workflows/integration.yml
+
+  build:
+    needs: [noneload, integration]
+    if: >-
+      !cancelled() && needs.noneload.result == 'success' &&
+      (needs.integration.result == 'success' || (!inputs.live && needs.integration.result == 'skipped'))
+    uses: ./.github/workflows/build.yml
+
+  docker:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    uses: ./.github/workflows/docker.yml
+
+  pass:
+    name: CI Pass
+    needs: docker
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.docker.result }}" = success
+
+  docs:
+    needs: pass
+    if: >-
+      !cancelled() && needs.pass.result == 'success' && github.event_name == 'push' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml
+
+  release:
+    needs: pass
+    if: >-
+      !cancelled() && needs.pass.result == 'success' && github.event_name == 'push' &&
+      github.ref_type == 'tag'
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release.yml

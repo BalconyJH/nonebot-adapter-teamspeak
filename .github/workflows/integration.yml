@@ -1,0 +1,39 @@
+name: TeamSpeak integration
+on: workflow_call
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix:
+        server: [ts3, ts6]
+    environment: ${{ matrix.server }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990
+        with:
+          python-version: "3.12"
+      - name: Check server settings
+        env:
+          TS_TEST_ADDRESS: ${{ secrets.TS_TEST_ADDRESS }}
+          TS_TEST_CHANNEL: ${{ vars.TS_TEST_CHANNEL }}
+          TS_TEST_VERSION: ${{ vars.TS_TEST_VERSION }}
+          SERVER: ${{ matrix.server }}
+        run: |
+          test -n "$TS_TEST_ADDRESS"
+          test "$TS_TEST_CHANNEL" -gt 0
+          test "ts${TS_TEST_VERSION%%.*}" = "$SERVER"
+      - run: uv sync --locked
+      - run: uv run --no-sync pytest -xq tests/test_live.py
+        env:
+          TS_TEST_ADDRESS: ${{ secrets.TS_TEST_ADDRESS }}
+          TS_TEST_CHANNEL: ${{ vars.TS_TEST_CHANNEL }}
+          TS_TEST_VERSION: ${{ vars.TS_TEST_VERSION }}
+          TS_TEST_PASSWORD: ${{ secrets.TS_TEST_PASSWORD }}
+          TS_TEST_CHANNEL_PASSWORD: ${{ secrets.TS_TEST_CHANNEL_PASSWORD }}
