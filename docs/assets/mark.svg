@@ -1,4 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-  <path fill="#245edb" d="M11 3h18a9 9 0 0 1 9 9v12a9 9 0 0 1-9 9H18L8 39v-6.5A9 9 0 0 1 2 24V12a9 9 0 0 1 9-9Z"/>
-  <path stroke="#fff" stroke-width="3.1" stroke-linecap="round" d="M10 17v3m5-7v11m5-15v18m5-14v11m5-7v3"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="title" color="#ef5350">
+  <title id="title">NoneBot × TeamSpeak</title>
+  <circle cx="120" cy="120" r="112" fill="none" stroke="currentColor" stroke-width="4"/>
+  <g fill="currentColor">
+    <path d="M50 111a70 70 0 0 1 140 0q9 4 9 15v10a15 15 0 0 1-15 15h-6
+      q-4 0-4-6v-34a54 54 0 0 0-108 0v34q0 6-4 6h-6a15 15 0 0 1-15-15v-10q0-11 9-15Z"/>
+    <path d="M73 134q2-19 15-11 15 9 26 24c6 10-2 15-15 15-19 0-30-9-26-28Z
+      M131 149q10-8 27-12c11-2 11 12 5 21-6 10-19 8-32 2q-10-4 0-11Z"/>
+    <path d="M175 158c13 23-21 40-72 38 36-6 61-13 72-38Z"/>
+  </g>
 </svg>
