@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import override
+from typing import Final, Literal, override
 
 from nonebot.utils import escape_tag
 
@@ -9,8 +9,8 @@ from nonebot.adapters import Event as BaseEvent
 
 from .message import Message
 
-_PRIVATE_MODE = 1
-_CHANNEL_MODE = 2
+_PRIVATE_MODE: Final = 1
+_CHANNEL_MODE: Final = 2
 _ADDRESS_SEPARATOR = re.compile(r"^[\s,，:：;；]+")
 
 
@@ -24,7 +24,7 @@ class MessageEvent(Event):
     self_id: str
     client_id: int
     channel_id: int
-    target_mode: int
+    target_mode: Literal[1, 2]
     invoker_id: int
     invoker_uid: str
     invoker_name: str
@@ -33,11 +33,11 @@ class MessageEvent(Event):
     to_me: bool
 
     @override
-    def get_type(self) -> str:
+    def get_type(self) -> Literal["message"]:
         return "message"
 
     @override
-    def get_event_name(self) -> str:
+    def get_event_name(self) -> Literal["message", "channel_message", "private_message"]:
         return "message"
 
     @override
@@ -65,7 +65,7 @@ class ChannelMessageEvent(MessageEvent):
     """TeamSpeak 频道消息事件。"""
 
     @override
-    def get_event_name(self) -> str:
+    def get_event_name(self) -> Literal["channel_message"]:
         return "channel_message"
 
     @override
@@ -77,7 +77,7 @@ class PrivateMessageEvent(MessageEvent):
     """TeamSpeak 私聊消息事件。"""
 
     @override
-    def get_event_name(self) -> str:
+    def get_event_name(self) -> Literal["private_message"]:
         return "private_message"
 
     @override
@@ -114,19 +114,21 @@ def make_event(
     client_id: int,
     nicknames: set[str],
     pinned_channel: int | None = None,
-) -> MessageEvent | None:
+) -> ChannelMessageEvent | PrivateMessageEvent | None:
     """构造 TeamSpeak 消息事件，忽略机器人自身和非私聊/频道消息。"""
 
     if invoker_id == client_id:
         return None
+    event_class: type[ChannelMessageEvent | PrivateMessageEvent]
+    mode: Literal[1, 2]
     if target_mode == _CHANNEL_MODE:
         if pinned_channel is not None and pinned_channel != channel_id:
             return None
         processed, to_me = _strip_channel_address(text, nicknames)
-        event_class = ChannelMessageEvent
+        event_class, mode = ChannelMessageEvent, _CHANNEL_MODE
     elif target_mode == _PRIVATE_MODE:
         processed, to_me = text, True
-        event_class = PrivateMessageEvent
+        event_class, mode = PrivateMessageEvent, _PRIVATE_MODE
     else:
         return None
 
@@ -134,7 +136,7 @@ def make_event(
         self_id=self_id,
         client_id=client_id,
         channel_id=channel_id,
-        target_mode=target_mode,
+        target_mode=mode,
         invoker_id=invoker_id,
         invoker_uid=invoker_uid,
         invoker_name=invoker_name,

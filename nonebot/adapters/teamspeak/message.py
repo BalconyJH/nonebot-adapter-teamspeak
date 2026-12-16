@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any, Self, override
+from typing import Self, override
 
 from nonebot.adapters import Message as BaseMessage
 from nonebot.adapters import MessageSegment as BaseMessageSegment
@@ -16,7 +16,7 @@ class MessageSegment(BaseMessageSegment["Message"]):
         return Message
 
     @classmethod
-    def text(cls, text: str) -> MessageSegment:
+    def text(cls, text: str) -> Self:
         return cls(type="text", data={"text": text})
 
     @override
@@ -29,7 +29,7 @@ class MessageSegment(BaseMessageSegment["Message"]):
 
     @classmethod
     @override
-    def _validate(cls, value: Any) -> Self:
+    def _validate(cls, value: object) -> Self:
         segment = super()._validate(value)
         if not segment.is_text():
             raise ValueError(f"Unsupported message segment type: {segment.type!r}")

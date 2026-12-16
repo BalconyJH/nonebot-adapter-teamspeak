@@ -9,7 +9,7 @@ from pathlib import Path
 import socket
 import stat
 from tempfile import NamedTemporaryFile
-from typing import Literal, Self
+from typing import ClassVar, Literal, Self
 from urllib.parse import urlsplit
 
 from fqdn import FQDN
@@ -33,7 +33,8 @@ def split_address(address: str) -> tuple[str, int]:
     ):
         raise ValueError("Invalid bracketed host")
     if (
-        not host
+        host is None
+        or not host
         or any(ch.isspace() or ch in "/@?#" for ch in address)
         or address.endswith(":")
         or port == 0
@@ -43,7 +44,7 @@ def split_address(address: str) -> tuple[str, int]:
 
 
 class ServerQueryConfig(BaseModel):
-    model_config = _CLIENT_SETTINGS
+    model_config: ClassVar[ConfigDict] = _CLIENT_SETTINGS
 
     host: str = Field(min_length=1)
     username: str = Field(default="serveradmin", min_length=1)
@@ -58,7 +59,7 @@ class ServerQueryConfig(BaseModel):
 class ClientConfig(BaseModel):
     """一个 TeamSpeak 客户端。用 self_id 区分默认身份。"""
 
-    model_config = _CLIENT_SETTINGS
+    model_config: ClassVar[ConfigDict] = _CLIENT_SETTINGS
 
     self_id: str
     address: str
@@ -123,8 +124,8 @@ class ClientConfig(BaseModel):
 
 
 class Config(BaseModel):
-    model_config = ConfigDict(hide_input_in_errors=True)
-    teamspeak_clients: list[ClientConfig] = Field(default_factory=list)
+    model_config: ClassVar[ConfigDict] = ConfigDict(hide_input_in_errors=True)
+    teamspeak_clients: list[ClientConfig] = Field(default_factory=list[ClientConfig])
 
     @model_validator(mode="after")
     def validate_unique_self_ids(self) -> Self:
@@ -174,7 +175,7 @@ def load_identity(config: ClientConfig, generate: Callable[[int], str]) -> str:
         return config.identity.get_secret_value().strip()
     path = config.identity_file
     if path is None:
-        if legacy := _legacy_identity(config.self_id):
+        if (legacy := _legacy_identity(config.self_id)) is not None:
             return legacy
 
         import nonebot_plugin_localstore as store
@@ -183,7 +184,7 @@ def load_identity(config: ClientConfig, generate: Callable[[int], str]) -> str:
         # Create our own private subdirectory with mode 0700.
         path = store.get_data_dir(None) / "teamspeak" / f"{digest}.identity"
 
-    if existing := _existing_identity(path):
+    if (existing := _existing_identity(path)) is not None:
         return existing
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     identity = generate(config.security_level).strip()
