@@ -24,9 +24,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: dist-sdist
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: true
@@ -34,13 +31,42 @@ jobs:
           cache-dependency-glob: .github/workflows/build.yml
           cache-suffix: wheel-${{ inputs.target }}
           python-version: "3.12"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Only cache runner-native test wheels. Distribution builds always rebuild from sdist.
+      - name: Fingerprint Linux test wheel inputs
+        if: inputs.target == 'linux_x86_64'
+        id: fingerprint
+        run: |
+          {
+            echo "$ImageOS"
+            rustc -Vv
+            uv --version
+            "$(uv python find 3.12)" -V
+            git ls-tree HEAD -- Cargo.toml Cargo.lock src nonebot pyproject.toml uv.lock \
+              MANIFEST.in README.md LICENSE .python-version .github/workflows/{build,ci}.yml
+          } | sha256sum | awk '{print "key=" $1}' >> "$GITHUB_OUTPUT"
+      - name: Reuse unchanged Linux test wheel
+        id: wheel-cache
+        if: inputs.target == 'linux_x86_64' && github.ref_type != 'tag'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: ${{ inputs.target }}
+          path: wheelhouse
+          key: test-wheel-${{ runner.arch }}-${{ steps.fingerprint.outputs.key }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: steps.wheel-cache.outputs.cache-hit != 'true'
+        with:
+          name: dist-sdist
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.wheel-cache.outputs.cache-hit != 'true'
+        with:
+          key: ${{ startsWith(inputs.target, 'manylinux_') && format('{0}-registry', inputs.target) || inputs.target }}
           cache-bin: false
+          # manylinux has its own Cargo home. Keep crate archives and metadata, not credentials.
+          cache-directories: |
+            .ci-cargo/registry/cache
+            .ci-cargo/registry/index
       # The runner-native wheel is only used by tests on the same Ubuntu image.
       - name: Build Linux test wheel
-        if: inputs.target == 'linux_x86_64'
+        if: inputs.target == 'linux_x86_64' && steps.wheel-cache.outputs.cache-hit != 'true'
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: uv build --python 3.12 --wheel --out-dir wheelhouse ./*.tar.gz
@@ -48,17 +74,20 @@ jobs:
         if: inputs.target != 'linux_x86_64'
         run: uvx cibuildwheel==4.4.0 --only cp312-${{ inputs.target }} --output-dir wheelhouse ./*.tar.gz
         env:
-          CIBW_BEFORE_ALL_LINUX: curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs -o /tmp/rustup.sh && sh /tmp/rustup.sh -y --profile minimal
+          CIBW_BEFORE_ALL_LINUX: curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs -o /tmp/rustup.sh && CARGO_HOME=/root/.cargo sh /tmp/rustup.sh -y --profile minimal
           # cibuildwheel unpacks into a temporary directory. Keep Cargo outputs
           # in the cached workspace, mounted under /host in manylinux.
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
-          CIBW_ENVIRONMENT_LINUX: 'PATH="/root/.cargo/bin:$PATH" CARGO_TARGET_DIR="/host${{ github.workspace }}/target"'
+          CIBW_ENVIRONMENT_LINUX: >-
+            PATH="/root/.cargo/bin:$PATH"
+            CARGO_HOME="/host${{ github.workspace }}/.ci-cargo"
+            CARGO_TARGET_DIR="/host${{ github.workspace }}/target"
           CIBW_TEST_COMMAND: >-
             python -I -c "from nonebot.adapters.teamspeak import Adapter, _native;
             assert Adapter.get_name() == 'TeamSpeak' and _native.generate_identity(0)"
       - name: Restore runner ownership after the manylinux build
         if: startsWith(inputs.target, 'manylinux_')
-        run: sudo chown -R "$(id -u):$(id -g)" target
+        run: sudo chown -R "$(id -u):$(id -g)" target .ci-cargo
       - run: uvx twine check --strict wheelhouse/*-cp312-abi3-*.whl
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
