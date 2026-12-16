@@ -92,3 +92,67 @@ async def test_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         finally:
             await peer.close()
     assert "nb-check" not in driver.bots
+
+
+@pytest.mark.skipif(
+    not all(os.getenv(k) for k in ("TS_TEST_ADDRESS", "TS_TEST_TOKEN", "TS_TEST_QUERY")),
+    reason="needs a fresh isolated server, initial privilege key and Query credentials",
+)
+async def test_admin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Consume the initial Server Admin key on a disposable server."""
+    import json
+
+    from nonebot.config import Config as NoneBotConfig
+    from nonebot.config import Env
+    from nonebot.drivers.none import Driver
+
+    from nonebot.adapters.teamspeak import ClientConfig, Config
+    from nonebot.adapters.teamspeak import adapter as adapter_module
+
+    client = ClientConfig.model_validate(
+        {
+            "self_id": "admin-test",
+            "address": os.environ["TS_TEST_ADDRESS"],
+            "identity_file": tmp_path / "admin.identity",
+            "server_token": os.environ["TS_TEST_TOKEN"],
+            "server_query": json.loads(os.environ["TS_TEST_QUERY"]),
+        }
+    )
+
+    def config(_: type[Config]) -> Config:
+        return Config(teamspeak_clients=[client])
+
+    monkeypatch.setattr(adapter_module, "get_plugin_config", config)
+    driver = Driver(Env(), NoneBotConfig(_env_file=None))
+    adapter = Adapter(driver)
+    connected = asyncio.Event()
+
+    @driver.on_bot_connect
+    async def ready(bot: Bot) -> None:
+        if bot.self_id == client.self_id:
+            connected.set()
+
+    async with asyncio.timeout(45), driver._lifespan:
+        await connected.wait()
+        bot = adapter.bots[client.self_id]
+        assert isinstance(bot, Bot)
+        servers = await bot.server_query("serverlist", instance=True)
+        info = (await bot.server_query("serverinfo"))[0]
+        assert any(row["virtualserver_id"] == info["virtualserver_id"] for row in servers)
+        me = (await bot.server_query("clientinfo", {"clid": bot.client_id}))[0]
+        groups = await bot.server_query("servergrouplist")
+        assert any(
+            row["name"] == "Server Admin" and row["sgid"] in me["client_servergroups"].split(",")
+            for row in groups
+        )
+        assert await bot.client_command("servergrouplist")
+
+        name = f"NB Test {os.urandom(4).hex()}"
+        created = await bot.server_query("servergroupadd", {"name": name, "type": 1})
+        sgid = created[0]["sgid"]
+        try:
+            groups = await bot.server_query("servergrouplist")
+            assert any(row["sgid"] == sgid and row["name"] == name for row in groups)
+        finally:
+            await bot.server_query("servergroupdel", {"sgid": sgid, "force": False})
+        assert all(row["sgid"] != sgid for row in await bot.server_query("servergrouplist"))
