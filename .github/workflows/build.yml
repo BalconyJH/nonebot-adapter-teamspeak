@@ -36,7 +36,14 @@ jobs:
         with:
           key: ${{ inputs.target }}
           cache-bin: false
+      # The runner-native wheel is only used by tests on the same Ubuntu image.
+      - name: Build Linux test wheel
+        if: inputs.target == 'linux_x86_64'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: uv build --python 3.12 --wheel --out-dir wheelhouse ./*.tar.gz
       - name: Build from sdist and test installed wheel
+        if: inputs.target != 'linux_x86_64'
         run: uvx cibuildwheel==4.4.0 --only cp312-${{ inputs.target }} --output-dir wheelhouse ./*.tar.gz
         env:
           CIBW_BEFORE_ALL_LINUX: curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs -o /tmp/rustup.sh && sh /tmp/rustup.sh -y --profile minimal
@@ -48,7 +55,7 @@ jobs:
             python -I -c "from nonebot.adapters.teamspeak import Adapter, _native;
             assert Adapter.get_name() == 'TeamSpeak' and _native.generate_identity(0)"
       - name: Restore runner ownership after the manylinux build
-        if: runner.os == 'Linux'
+        if: startsWith(inputs.target, 'manylinux_')
         run: sudo chown -R "$(id -u):$(id -g)" target
       - run: uvx twine check --strict wheelhouse/*-cp312-abi3-*.whl
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

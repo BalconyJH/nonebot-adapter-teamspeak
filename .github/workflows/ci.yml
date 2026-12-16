@@ -16,12 +16,36 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  # Each push checks a different range. Only PR runs cover all prior changes.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Select checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      target: ${{ steps.plan.outputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          LIVE: ${{ inputs.live || false }}
+        run: bash .github/ci-plan.sh | tee -a "$GITHUB_OUTPUT"
+
   static:
     name: Static checks
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'static')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -44,11 +68,16 @@ jobs:
       - run: uv run --no-sync pyrefly check
       - run: cargo fmt --all --check
       - run: uvx --from actionlint-py==1.7.12.25 actionlint .github/workflows/*.yml
-      - name: Validate Docker Compose
-        run: |
-          cp .env.docker.example .env
-          docker compose config --quiet
-          docker compose -f compose.yaml -f compose.network.yaml config --quiet
+
+  site:
+    name: Build documentation
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'site')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *uv
       - run: uv run --locked --only-group docs zensical build --strict
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         if: github.event_name == 'push' && github.event.repository.has_pages && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
@@ -57,7 +86,8 @@ jobs:
 
   rust:
     name: Clippy and Rust tests
-    needs: static
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'rust')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -76,7 +106,8 @@ jobs:
       - run: cargo test --locked
 
   sdist:
-    needs: static
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'sdist')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -92,14 +123,15 @@ jobs:
 
   # Start testing the Linux wheel as soon as it is ready.
   linux:
-    needs: sdist
+    needs: [changes, sdist]
     uses: ./.github/workflows/build.yml
     with:
       runner: ubuntu-latest
-      target: manylinux_x86_64
+      target: ${{ needs.changes.outputs.target }}
 
   wheels:
-    needs: sdist
+    needs: [changes, sdist]
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'wheels')
     strategy:
       fail-fast: true
       matrix:
@@ -113,12 +145,13 @@ jobs:
       target: ${{ matrix.target }}
 
   docker:
-    needs: static
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'docker')
     uses: ./.github/workflows/docker.yml
 
   test:
     name: pytest + NoneBug / Python ${{ matrix.python }}
-    needs: linux
+    needs: [changes, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -134,7 +167,7 @@ jobs:
       - &download-wheel
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: dist-manylinux_x86_64
+          name: dist-${{ needs.changes.outputs.target }}
           path: wheelhouse
       - run: uv sync --locked --no-install-project
       - run: uv pip install --no-deps wheelhouse/*.whl
@@ -147,7 +180,7 @@ jobs:
 
   noneload:
     name: Noneload / Python ${{ matrix.python }}
-    needs: linux
+    needs: [changes, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -177,27 +210,31 @@ jobs:
 
   pass:
     name: CI Pass
-    needs: [static, rust, sdist, linux, wheels, docker, test, noneload, integration]
+    needs: [changes, site, static, rust, sdist, linux, wheels, docker, test, noneload, integration]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require every selected job to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
-          LIVE: ${{ inputs.live || false }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
-          jq -e 'to_entries | all(
-            if .key == "integration" and env.LIVE != "true"
-            then .value.result == "skipped"
-            else .value.result == "success" end
-          )' <<< "$RESULTS"
+          jq -e '
+            . as $results |
+            (.changes.outputs.jobs | fromjson | . + ["changes"]) as $required |
+            .changes.result == "success" and
+            all($required[]; $results[.].result == "success") and
+            all($results | to_entries[];
+              .key as $key | ($required | index($key)) != null or .value.result == "skipped")
+          ' <<< "$RESULTS"
 
   docs:
-    needs: pass
+    needs: [pass, site]
     if: >-
-      !cancelled() && needs.pass.result == 'success' && github.event_name == 'push' &&
-      github.event.repository.has_pages && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      !cancelled() && needs.pass.result == 'success' && needs.site.result == 'success' &&
+      github.event_name == 'push' && github.event.repository.has_pages &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    concurrency: pages
     permissions:
       contents: read
       pages: write
@@ -207,14 +244,30 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      # A later documentation-only run can finish before a full build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: current
+        name: Check whether the site inputs are still current
+        run: |
+          if git diff --quiet "$GITHUB_SHA" HEAD -- docs/ zensical.toml pyproject.toml uv.lock .python-version; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            test "$?" -eq 1 || exit 1
+            echo "Newer site inputs found. Skipping stale deployment."
+          fi
       - id: deploy
+        if: steps.current.outputs.deploy == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
 
   pypi:
-    needs: pass
+    needs: [pass, linux, wheels]
     if: >-
       !cancelled() && needs.pass.result == 'success' && github.event_name == 'push' &&
-      github.ref_type == 'tag'
+      github.ref_type == 'tag' && needs.linux.result == 'success' && needs.wheels.result == 'success'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
