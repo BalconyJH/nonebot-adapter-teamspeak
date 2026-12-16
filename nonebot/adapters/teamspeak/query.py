@@ -9,25 +9,25 @@ from urllib.parse import urlsplit
 import asyncssh
 from nonebot.exception import ActionFailed, NetworkError
 
+from . import _native
 from .config import ClientConfig
 
 type Params = Mapping[str, str | int | bool]
 type Rows = list[dict[str, str]]
 
-_ESCAPE = dict(zip("\\/ |\a\b\f\n\r\t\v", "\\/spabfnrtv", strict=True))
-_UNESCAPE = {v: k for k, v in _ESCAPE.items()}
-_TABLE = str.maketrans({k: "\\" + v for k, v in _ESCAPE.items()})
+
+_NAME = re.compile(r"\w+", re.ASCII)
 
 
 def _fields(params: Params) -> str:
     parts: list[str] = []
     for key, value in params.items():
-        if not re.fullmatch("[a-zA-Z0-9_]+", key) or key.lower() == "return_code":
+        if not _NAME.fullmatch(key) or key.lower() == "return_code":
             raise ValueError("Invalid TeamSpeak parameter")
         text = str(int(value) if isinstance(value, bool) else value)
         if "\0" in text:
             raise ValueError("NUL in TeamSpeak parameter")
-        parts.append(f"{key}={text.translate(_TABLE)}")
+        parts.append(f"{key}={_native.escape(text)}")
     return " ".join(parts)
 
 
@@ -36,7 +36,7 @@ def encode(
 ) -> str:
     if not re.fullmatch("[a-z][a-z0-9_]*", command):
         raise ValueError("Invalid TeamSpeak command")
-    if isinstance(flags, str) or any(not re.fullmatch("[a-zA-Z0-9_]+", f) for f in flags):
+    if isinstance(flags, str) or any(not _NAME.fullmatch(f) for f in flags):
         raise ValueError("Invalid TeamSpeak flag")
     args = [command, *("-" + f for f in flags)]
     if params:
@@ -51,7 +51,7 @@ def _parse(row: str) -> dict[str, str]:
     for part in row.split(" "):
         key, _, value = part.partition("=")
         if key:
-            fields[key] = re.sub(r"\\(.)", lambda m: _UNESCAPE.get(m[1], m[0]), value)
+            fields[key] = _native.unescape(value)
     return fields
 
 

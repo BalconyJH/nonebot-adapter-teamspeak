@@ -16,6 +16,16 @@ fn translate(error: Error) -> PyErr {
 }
 
 #[pyfunction]
+fn escape(value: &str) -> String {
+    tsclient_rs::escape(value).0
+}
+
+#[pyfunction]
+fn unescape(value: &str) -> String {
+    tsclient_rs::unescape(value)
+}
+
+#[pyfunction]
 fn generate_identity(py: Python<'_>, level: i32) -> PyResult<String> {
     if !(0..=20).contains(&level) {
         return Err(PyValueError::new_err("security level must be 0..20"));
@@ -231,6 +241,8 @@ impl Session {
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Session>()?;
+    module.add_function(wrap_pyfunction!(escape, module)?)?;
+    module.add_function(wrap_pyfunction!(unescape, module)?)?;
     module.add_function(wrap_pyfunction!(generate_identity, module)?)?;
     module.add_function(wrap_pyfunction!(connect, module)?)?;
     Ok(())

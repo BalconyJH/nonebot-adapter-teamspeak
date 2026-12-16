@@ -7,7 +7,20 @@ from nonebot.exception import ActionFailed
 import pytest
 
 from nonebot.adapters.teamspeak import ClientConfig
-from nonebot.adapters.teamspeak.query import encode, execute
+from nonebot.adapters.teamspeak.query import _parse, encode, execute
+
+
+def test_command_escaping() -> None:
+    value = "中文\\/ |\a\b\f\n\r\t\v"
+    encoded = encode("sendtextmessage", {"msg": value})
+    assert encoded == r"sendtextmessage msg=中文\\\/\s\p\a\b\f\n\r\t\v"
+    assert _parse(encoded.partition(" ")[2]) == {"msg": value}
+
+
+def test_unescape_preserves_literal_backslashes() -> None:
+    assert _parse("msg=\\\\s\\q\\") == {"msg": "\\s\\q\\"}
+    with pytest.raises(ValueError, match="NUL"):
+        encode("sendtextmessage", {"msg": "a\0b"})
 
 
 async def test_raw_query() -> None:
