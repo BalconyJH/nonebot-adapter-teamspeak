@@ -1,4 +1,5 @@
 import asyncio
+from hashlib import sha256
 import os
 from pathlib import Path
 import socket
@@ -7,13 +8,15 @@ from pydantic import ValidationError
 import pytest
 from pytest_mock import MockerFixture
 
+from nonebot import require
 from nonebot.adapters.teamspeak.config import ClientConfig, Config, load_identity
 
 
 @pytest.mark.parametrize(
     "invalid",
     [
-        {"self_id": "../bot"},
+        {"self_id": " "},
+        {"self_id": "a\nb"},
         {"address": "host:65536"},
         {"address": "https://host"},
         {"channel_id": 0},
@@ -37,20 +40,55 @@ def test_client_identity_and_secrets() -> None:
         Config(teamspeak_clients=[client, client])
 
 
-def test_identity_is_private_and_reused(
-    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    require("nonebot_plugin_localstore")
+    import nonebot_plugin_localstore as store
+
     monkeypatch.chdir(tmp_path)
-    client = ClientConfig(self_id="bot", address="localhost")
+    directory = tmp_path / "data"
+    monkeypatch.setattr(store, "BASE_DATA_DIR", directory)
+    return directory
+
+
+@pytest.mark.parametrize("self_id", ["bot", "../bot", "CON", "a" * 300])
+def test_identity_is_private_and_reused(
+    data_dir: Path, self_id: str, mocker: MockerFixture
+) -> None:
+    client = ClientConfig(self_id=self_id, address="localhost")
     generate = mocker.Mock(return_value="identity")
     assert load_identity(client, generate) == "identity"
     assert load_identity(client, generate) == "identity"
     generate.assert_called_once_with(client.security_level)
-    path = tmp_path / ".teamspeak/bot.identity"
+    assert not Path(".teamspeak").exists()
+    path = data_dir / "teamspeak" / f"{sha256(self_id.encode()).hexdigest()}.identity"
     assert path.read_text() == "identity"
     if os.name == "posix":
         assert path.stat().st_mode & 0o077 == 0
         assert path.parent.stat().st_mode & 0o077 == 0
+
+
+def test_legacy_identity_is_reused_in_place(data_dir: Path, mocker: MockerFixture) -> None:
+    path = Path(".teamspeak/bot.identity")
+    path.parent.mkdir()
+    path.write_text("old")
+    client = ClientConfig(self_id="bot", address="localhost")
+    generate = mocker.Mock()
+    assert load_identity(client, generate) == "old"
+    assert not data_dir.exists()
+    assert path.read_text() == "old"
+    path.write_text("")
+    with pytest.raises(ValueError, match="empty"):
+        load_identity(client, generate)
+    generate.assert_not_called()
+
+
+def test_legacy_path_cannot_escape(data_dir: Path, mocker: MockerFixture) -> None:
+    Path(".teamspeak").mkdir()
+    Path("bot.identity").write_text("outside")
+    client = ClientConfig(self_id="../bot", address="localhost")
+    assert load_identity(client, mocker.Mock(return_value="new")) == "new"
+    assert Path("bot.identity").read_text() == "outside"
 
 
 def test_identity_never_overwrites_existing_file(tmp_path: Path) -> None:

@@ -48,7 +48,14 @@ jobs:
           '
           docker compose -f compose.yaml -f compose.network.yaml up -d --no-build
           test "$(docker wait listener)" = 0
-          docker compose -f compose.yaml -f compose.network.yaml exec -T bot test -s .teamspeak/demo.identity
+          docker compose -f compose.yaml -f compose.network.yaml exec -T bot python -c '
+          from hashlib import sha256
+          from pathlib import Path
+          digest = sha256(b"demo").hexdigest()
+          identity = Path("/app/.teamspeak/teamspeak") / f"{digest}.identity"
+          assert identity.stat().st_size > 0
+          assert identity.stat().st_mode & 0o077 == 0
+          '
       - name: Show logs on failure
         if: failure()
         run: |

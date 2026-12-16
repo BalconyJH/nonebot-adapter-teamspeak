@@ -8,6 +8,7 @@ __pycache__/
 .env*
 !.env.example
 .teamspeak/
+/data/teamspeak/
 .DS_Store
 build/
 *.egg-info/

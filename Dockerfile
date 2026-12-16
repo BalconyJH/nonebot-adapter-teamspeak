@@ -12,7 +12,7 @@ RUN uv sync --locked --no-dev --no-editable --no-python-downloads
 
 FROM python:3.12-slim-bookworm
 WORKDIR /app
-ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DRIVER=~none
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DRIVER=~none LOCALSTORE_DATA_DIR=/app/.teamspeak
 RUN useradd --uid 10001 --create-home bot && install -d -m 700 -o bot -g bot /app/.teamspeak
 COPY --from=build /app/.venv /app/.venv
 COPY examples/bot.py examples/bot.py

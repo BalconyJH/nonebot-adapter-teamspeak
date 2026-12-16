@@ -5,7 +5,7 @@ from nonebot.drivers import Driver
 from nonebot.exception import ActionFailed, ApiNotAvailable, NetworkError
 from nonebot.utils import escape_tag, logger_wrapper
 
-from nonebot import get_plugin_config
+from nonebot import get_plugin_config, require
 from nonebot.adapters import Adapter as BaseAdapter
 from nonebot.adapters import Bot as BaseBot
 
@@ -22,6 +22,8 @@ class Adapter(BaseAdapter):
     def __init__(self, driver: Driver, **kwargs: Any) -> None:
         super().__init__(driver, **kwargs)
         self.teamspeak_config = get_plugin_config(Config)
+        if any(c.identity_file is None for c in self.teamspeak_config.teamspeak_clients):
+            require("nonebot_plugin_localstore")
         self._tasks: list[asyncio.Task[None]] = []
         self.on_ready(self._start)
         self.driver.on_shutdown(self._stop)
@@ -46,7 +48,7 @@ class Adapter(BaseAdapter):
     async def _run(self, config: ClientConfig) -> None:
         try:
             identity = await asyncio.to_thread(load_identity, config, _native.generate_identity)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             log("ERROR", f"{config.self_id} 无法读取或创建身份文件，{escape_tag(str(exc))}")
             return
 

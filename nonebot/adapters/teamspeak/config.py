@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from hashlib import sha256
 import ipaddress
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.IGNORECASE)
-_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.IGNORECASE)
+_LEGACY_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.IGNORECASE)
 
 
 class ServerQueryConfig(BaseModel):
@@ -32,7 +33,7 @@ class ServerQueryConfig(BaseModel):
 
 
 class ClientConfig(BaseModel):
-    """一个 TeamSpeak 客户端。self_id 同时用于默认身份文件名。"""
+    """一个 TeamSpeak 客户端。用 self_id 区分默认身份。"""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, hide_input_in_errors=True)
 
@@ -54,14 +55,8 @@ class ClientConfig(BaseModel):
     @classmethod
     def validate_self_id(cls, value: str) -> str:
         value = value.strip()
-        if (
-            not value
-            or value.endswith(".")
-            or _RESERVED.match(value)
-            or len(f"{value}.identity".encode()) > 255
-            or any(ord(ch) < 32 or ch in '<>:"/\\|?*' for ch in value)
-        ):
-            raise ValueError("self_id must be a safe file name")
+        if not value or any(ord(ch) < 32 for ch in value):
+            raise ValueError("Invalid self_id")
         return value
 
     @field_validator("address")
@@ -134,16 +129,42 @@ def _read_identity(path: Path) -> str:
     return identity
 
 
-def load_identity(config: ClientConfig, generate: Callable[[int], str]) -> str:
-    """只在首次登录时生成密钥。并发启动时也不会覆盖另一进程的身份。"""
-    path = config.identity_file or Path(".teamspeak") / f"{config.self_id}.identity"
+def _existing_identity(path: Path) -> str | None:
     if path.parent.is_symlink():
         raise ValueError(f"Identity directory must not be a symlink: {path.parent}")
     try:
         return _read_identity(path)
     except FileNotFoundError:
-        pass
+        return None
 
+
+def _legacy_identity(self_id: str) -> str | None:
+    # Only identifiers accepted by the old adapter may become literal path components.
+    if (
+        self_id.endswith(".")
+        or _LEGACY_RESERVED.match(self_id)
+        or len(f"{self_id}.identity".encode()) > 255
+        or any(ch in '<>:"/\\|?*' for ch in self_id)
+    ):
+        return None
+    return _existing_identity(Path(".teamspeak") / f"{self_id}.identity")
+
+
+def load_identity(config: ClientConfig, generate: Callable[[int], str]) -> str:
+    """优先使用显式身份或旧版文件，只在没有身份时生成密钥。"""
+    path = config.identity_file
+    if path is None:
+        if legacy := _legacy_identity(config.self_id):
+            return legacy
+
+        import nonebot_plugin_localstore as store
+
+        digest = sha256(config.self_id.encode()).hexdigest()
+        # Create our own private subdirectory with mode 0700.
+        path = store.get_data_dir(None) / "teamspeak" / f"{digest}.identity"
+
+    if existing := _existing_identity(path):
+        return existing
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     identity = generate(config.security_level)
     if not identity.strip():
