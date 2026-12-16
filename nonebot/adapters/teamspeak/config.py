@@ -46,6 +46,7 @@ class ClientConfig(BaseModel):
     server_password: SecretStr | None = None
     channel_id: int | None = Field(default=None, gt=0, le=2**64 - 1)
     channel_password: SecretStr | None = None
+    identity: SecretStr | None = Field(default=None, repr=False)
     identity_file: Path | None = None
     security_level: int = Field(default=8, ge=0, le=20)
     connect_timeout: float = Field(default=20, gt=0)
@@ -58,6 +59,15 @@ class ClientConfig(BaseModel):
         if not value or any(ord(ch) < 32 for ch in value):
             raise ValueError("Invalid self_id")
         return value
+
+    @model_validator(mode="after")
+    def validate_identity(self) -> Self:
+        if self.identity is not None:
+            if self.identity_file is not None:
+                raise ValueError("identity and identity_file are mutually exclusive")
+            if not self.identity.get_secret_value().strip():
+                raise ValueError("Empty identity")
+        return self
 
     @field_validator("address")
     @classmethod
@@ -152,6 +162,8 @@ def _legacy_identity(self_id: str) -> str | None:
 
 def load_identity(config: ClientConfig, generate: Callable[[int], str]) -> str:
     """优先使用显式身份或旧版文件，只在没有身份时生成密钥。"""
+    if config.identity is not None:
+        return config.identity.get_secret_value().strip()
     path = config.identity_file
     if path is None:
         if legacy := _legacy_identity(config.self_id):

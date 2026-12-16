@@ -17,6 +17,8 @@ from nonebot.adapters.teamspeak.config import ClientConfig, Config, load_identit
     [
         {"self_id": " "},
         {"self_id": "a\nb"},
+        {"identity": " "},
+        {"identity": "secret", "identity_file": "bot.identity"},
         {"address": "host:65536"},
         {"address": "https://host"},
         {"channel_id": 0},
@@ -89,6 +91,17 @@ def test_legacy_path_cannot_escape(data_dir: Path, mocker: MockerFixture) -> Non
     client = ClientConfig(self_id="../bot", address="localhost")
     assert load_identity(client, mocker.Mock(return_value="new")) == "new"
     assert Path("bot.identity").read_text() == "outside"
+
+
+def test_configured_identity_does_not_touch_disk(data_dir: Path, mocker: MockerFixture) -> None:
+    client = ClientConfig.model_validate(
+        {"self_id": "bot", "address": "localhost", "identity": " secret-value "}
+    )
+    assert "secret-value" not in repr(client)
+    generate = mocker.Mock()
+    assert load_identity(client, generate) == "secret-value"
+    generate.assert_not_called()
+    assert not list(Path.cwd().iterdir())
 
 
 def test_identity_never_overwrites_existing_file(tmp_path: Path) -> None:

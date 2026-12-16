@@ -22,7 +22,10 @@ class Adapter(BaseAdapter):
     def __init__(self, driver: Driver, **kwargs: Any) -> None:
         super().__init__(driver, **kwargs)
         self.teamspeak_config = get_plugin_config(Config)
-        if any(c.identity_file is None for c in self.teamspeak_config.teamspeak_clients):
+        if any(
+            client.identity is None and client.identity_file is None
+            for client in self.teamspeak_config.teamspeak_clients
+        ):
             require("nonebot_plugin_localstore")
         self._tasks: list[asyncio.Task[None]] = []
         self.on_ready(self._start)
