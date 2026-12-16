@@ -4,13 +4,11 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 import re
-from urllib.parse import urlsplit
 
-import asyncssh
 from nonebot.exception import ActionFailed, NetworkError
 
 from . import _native
-from .config import ClientConfig
+from .config import ClientConfig, ServerQueryConfig, split_address
 
 type Params = Mapping[str, str | int | bool]
 type Rows = list[dict[str, str]]
@@ -88,48 +86,63 @@ async def _exchange(
     return result
 
 
+async def _ssh(query: ServerQueryConfig, commands: list[str]) -> Rows:
+    import asyncssh
+
+    try:
+        async with (
+            asyncssh.connect(
+                query.host,
+                query.port or 10022,
+                username=query.username,
+                password=query.password.get_secret_value(),
+                known_hosts=str(query.known_hosts or Path.home() / ".ssh" / "known_hosts"),
+                client_keys=None,
+                agent_path=None,
+                config=None,
+            ) as conn,
+            conn.create_process(encoding=None) as proc,
+        ):
+            return await _exchange(proc.stdin.write, proc.stdout.readline, commands)
+    except asyncssh.PermissionDenied:
+        raise ActionFailed("TeamSpeak", "ServerQuery SSH authentication failed") from None
+    except asyncssh.Error as exc:
+        raise NetworkError("TeamSpeak", f"ServerQuery failed ({type(exc).__name__})") from None
+
+
+async def _raw(query: ServerQueryConfig, commands: list[str]) -> Rows:
+    login = encode(
+        "login",
+        {
+            "client_login_name": query.username,
+            "client_login_password": query.password.get_secret_value(),
+        },
+    )
+    reader, writer = await asyncio.open_connection(
+        query.host, query.port or 10011, limit=8 * 1024 * 1024
+    )
+    try:
+        return await _exchange(writer.write, reader.readline, [login, *commands])
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
 async def execute(config: ClientConfig, command: str, instance: bool) -> Rows:
     query = config.server_query
     if query is None:
         raise ActionFailed("TeamSpeak", "ServerQuery is not configured")
     commands = [command]
     if not instance:
-        port = urlsplit(f"//{config.address}").port or 9987
-        commands.insert(0, f"use sid={query.server_id}" if query.server_id else f"use port={port}")
-    password = query.password.get_secret_value()
+        target = (
+            f"sid={query.server_id}"
+            if query.server_id
+            else f"port={split_address(config.address)[1]}"
+        )
+        commands.insert(0, f"use {target}")
+    transport = _ssh if query.protocol == "ssh" else _raw
     try:
         async with asyncio.timeout(query.timeout):
-            if query.protocol == "ssh":
-                async with (
-                    asyncssh.connect(
-                        query.host,
-                        query.port or 10022,
-                        username=query.username,
-                        password=password,
-                        known_hosts=str(query.known_hosts or Path.home() / ".ssh" / "known_hosts"),
-                        client_keys=None,
-                        agent_path=None,
-                        config=None,
-                    ) as conn,
-                    conn.create_process(encoding=None) as proc,
-                ):
-                    return await _exchange(proc.stdin.write, proc.stdout.readline, commands)
-            commands.insert(
-                0,
-                encode(
-                    "login",
-                    {"client_login_name": query.username, "client_login_password": password},
-                ),
-            )
-            reader, writer = await asyncio.open_connection(
-                query.host, query.port or 10011, limit=8 * 1024 * 1024
-            )
-            try:
-                return await _exchange(writer.write, reader.readline, commands)
-            finally:
-                writer.close()
-                await writer.wait_closed()
-    except asyncssh.PermissionDenied:
-        raise ActionFailed("TeamSpeak", "ServerQuery SSH authentication failed") from None
-    except (asyncssh.Error, OSError, ValueError) as exc:
+            return await transport(query, commands)
+    except (OSError, ValueError) as exc:
         raise NetworkError("TeamSpeak", f"ServerQuery failed ({type(exc).__name__})") from None
