@@ -45,6 +45,24 @@ async def reply(bot: Bot, event: MessageEvent) -> None:
 
 空消息或含 NUL 的文本会触发 `ValueError`。频道不符或服务端拒绝操作时抛出 `ActionFailed`。连接失效时抛出 `NetworkError`。
 
+### 类型提示
+
+`Content`、`Params` 和 `Rows` 可直接从 `nonebot.adapters.teamspeak` 导入。使用 `bot.call_api()` 时，类型检查器能根据六个内置 API 的名称字面量推断返回值。动态字符串的返回值为 `object`，需要先判断类型。优先调用具名方法，可以同时检查参数名和参数类型。
+
+```python
+from nonebot.adapters.teamspeak import Bot, Channel, Params, Rows
+from nonebot.adapters.teamspeak.types import QueryArgs
+
+
+async def inspect_server(bot: Bot) -> tuple[list[Channel], Rows]:
+    channels = await bot.call_api("get_channel_list")
+    params: Params = {"clid": bot.client_id}
+    args: QueryArgs = {"command": "clientinfo", "params": params}
+    return channels, await bot.call_api("server_query", **args)
+```
+
+`Params` 的值支持字符串、整数和布尔值。不同命令的返回字段不同，`Rows` 中每行都是 `dict[str, str]`，读取数字字段时需要自行转换。
+
 ## 服务器管理
 
 先按[管理员与 ServerQuery](admin.md)配置权限，再从插件调用。给机器人授权后，仍需在插件里限制可触发操作的用户。
