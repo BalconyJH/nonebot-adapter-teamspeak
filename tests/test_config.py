@@ -20,6 +20,8 @@ from nonebot.adapters.teamspeak.config import ClientConfig, Config, load_identit
         {"identity": " "},
         {"identity": "secret", "identity_file": "bot.identity"},
         {"address": "host:65536"},
+        {"address": "[::1]extra:9987"},
+        {"address": "extra[::1]"},
         {"address": "https://host"},
         {"channel_id": 0},
         {"channelid": 2},
@@ -31,6 +33,33 @@ from nonebot.adapters.teamspeak.config import ClientConfig, Config, load_identit
 def test_invalid_client(invalid: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         ClientConfig.model_validate({"self_id": "bot", "address": "localhost", **invalid})
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["teamspeak", "ts--server:9987", "例子.测试", "ts.example.", "a" * 63, "127.0.0.1", "[::1]"],
+)
+def test_valid_host(host: str) -> None:
+    assert ClientConfig(self_id="bot", address=host).address == host
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "-bad",
+        "bad-",
+        "bad_name",
+        "a..b",
+        "ts.example..",
+        "999.0.0.1",
+        "123",
+        "a" * 64,
+        ".".join(["a" * 63] * 4),
+    ],
+)
+def test_invalid_host(host: str) -> None:
+    with pytest.raises(ValidationError):
+        ClientConfig(self_id="bot", address=host)
 
 
 def test_client_identity_and_secrets() -> None:
@@ -83,6 +112,24 @@ def test_legacy_identity_is_reused_in_place(data_dir: Path, mocker: MockerFixtur
     with pytest.raises(ValueError, match="empty"):
         load_identity(client, generate)
     generate.assert_not_called()
+
+
+@pytest.mark.parametrize("self_id", ["con", "Aux.backup", "COM1", "lpt9.test", "NUL", "prn"])
+def test_reserved_names_skip_legacy_lookup(self_id: str, mocker: MockerFixture) -> None:
+    from nonebot.adapters.teamspeak import config
+
+    read = mocker.patch.object(config, "_existing_identity")
+    assert config._legacy_identity(self_id) is None
+    read.assert_not_called()
+
+
+@pytest.mark.parametrize("self_id", ["console", "COM10", "COM¹", "LPT0", "demo.backup"])
+def test_legacy_names_remain_readable(self_id: str, mocker: MockerFixture) -> None:
+    from nonebot.adapters.teamspeak import config
+
+    read = mocker.patch.object(config, "_existing_identity", return_value="old")
+    assert config._legacy_identity(self_id) == "old"
+    read.assert_called_once_with(Path(".teamspeak") / f"{self_id}.identity")
 
 
 def test_legacy_path_cannot_escape(data_dir: Path, mocker: MockerFixture) -> None:

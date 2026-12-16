@@ -6,21 +6,44 @@ from hashlib import sha256
 import ipaddress
 import os
 from pathlib import Path
-import re
 import socket
 import stat
 from tempfile import NamedTemporaryFile
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
+from fqdn import FQDN
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
-_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.IGNORECASE)
-_LEGACY_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.IGNORECASE)
+# Match the old adapter's exclusions even on systems with different device names.
+_LEGACY_DEVICES = {"CON", "PRN", "AUX", "NUL"} | {
+    f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)
+}
+
+
+_CLIENT_SETTINGS = ConfigDict(extra="forbid", allow_inf_nan=False, hide_input_in_errors=True)
+
+
+def split_address(address: str) -> tuple[str, int]:
+    """直连和 ServerQuery 选服共用语音服务器地址。"""
+    parsed = urlsplit(f"//{address}")
+    host, port = parsed.hostname, parsed.port
+    if "[" in address and not (
+        address.startswith("[") and (address.endswith("]") or "]:" in address)
+    ):
+        raise ValueError("Invalid bracketed host")
+    if (
+        not host
+        or any(ch.isspace() or ch in "/@?#" for ch in address)
+        or address.endswith(":")
+        or port == 0
+    ):
+        raise ValueError("Expected a host with an optional port")
+    return host, port or 9987
 
 
 class ServerQueryConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, hide_input_in_errors=True)
+    model_config = _CLIENT_SETTINGS
 
     host: str = Field(min_length=1)
     username: str = Field(default="serveradmin", min_length=1)
@@ -35,7 +58,7 @@ class ServerQueryConfig(BaseModel):
 class ClientConfig(BaseModel):
     """一个 TeamSpeak 客户端。用 self_id 区分默认身份。"""
 
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, hide_input_in_errors=True)
+    model_config = _CLIENT_SETTINGS
 
     self_id: str
     address: str
@@ -73,24 +96,13 @@ class ClientConfig(BaseModel):
     @classmethod
     def validate_address(cls, value: str) -> str:
         value = value.strip()
-        parsed = urlsplit(f"//{value}")
-        host = parsed.hostname
-        if (
-            not host
-            or any(ch.isspace() or ch in "/@?#" for ch in value)
-            or value.endswith(":")
-            or parsed.port == 0
-        ):
-            raise ValueError("Expected a host with an optional port")
+        host, _ = split_address(value)
         try:
             ipaddress.ip_address(host)
         except ValueError:
-            domain = host.removesuffix(".").encode("idna").decode("ascii")
-            if (
-                len(domain) > 253
-                or re.fullmatch(r"[\d.]+", domain)
-                or not all(_LABEL.fullmatch(label) for label in domain.split("."))
-            ):
+            domain = host.encode("idna").decode("ascii")
+            # Single labels are valid Docker service names. Reject malformed numeric IPs.
+            if domain.replace(".", "").isdigit() or not FQDN(domain, min_labels=1).is_valid:
                 raise ValueError("Invalid host name") from None
         return value
 
@@ -98,11 +110,7 @@ class ClientConfig(BaseModel):
         """直连时每次重连都重新解析，避免将 Docker 服务名提交给昵称查询。"""
         if not self.direct:
             return self.address
-        parsed = urlsplit(f"//{self.address}")
-        host = parsed.hostname
-        if not host:
-            raise ValueError("Missing TeamSpeak host")
-        port = parsed.port or 9987
+        host, port = split_address(self.address)
         addresses = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_DGRAM)
         if not addresses:
             raise OSError(f"No UDP address for {host}")
@@ -127,6 +135,8 @@ class Config(BaseModel):
 
 
 def _read_identity(path: Path) -> str:
+    if path.parent.is_symlink():
+        raise ValueError(f"Identity directory must not be a symlink: {path.parent}")
     if path.is_symlink():
         raise ValueError(f"Identity file must not be a symlink: {path}")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -140,8 +150,6 @@ def _read_identity(path: Path) -> str:
 
 
 def _existing_identity(path: Path) -> str | None:
-    if path.parent.is_symlink():
-        raise ValueError(f"Identity directory must not be a symlink: {path.parent}")
     try:
         return _read_identity(path)
     except FileNotFoundError:
@@ -152,7 +160,7 @@ def _legacy_identity(self_id: str) -> str | None:
     # Only identifiers accepted by the old adapter may become literal path components.
     if (
         self_id.endswith(".")
-        or _LEGACY_RESERVED.match(self_id)
+        or self_id.partition(".")[0].upper() in _LEGACY_DEVICES
         or len(f"{self_id}.identity".encode()) > 255
         or any(ch in '<>:"/\\|?*' for ch in self_id)
     ):
@@ -178,8 +186,8 @@ def load_identity(config: ClientConfig, generate: Callable[[int], str]) -> str:
     if existing := _existing_identity(path):
         return existing
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    identity = generate(config.security_level)
-    if not identity.strip():
+    identity = generate(config.security_level).strip()
+    if not identity:
         raise ValueError("Generated identity must not be empty")
     # Publish a complete, owner-only file in one step. link() never replaces a name.
     with NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8") as temp:

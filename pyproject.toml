@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 readme = "README.md"
 dependencies = [
     "asyncssh>=2.24.2,<3",
+    "fqdn>=1.6,<2",
     "nonebot-plugin-localstore>=0.7.4",
     "nonebot2>=2.5.0,<3",
     "pydantic>=2.10,<3",
