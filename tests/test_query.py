@@ -1,13 +1,15 @@
 import asyncio
+from collections.abc import Iterator
 from pathlib import Path
 from typing import override
 
 import asyncssh
-from nonebot.exception import ActionFailed
+from nonebot.exception import ActionFailed, NetworkError
 import pytest
+from pytest_mock import MockerFixture
 
 from nonebot.adapters.teamspeak import ClientConfig
-from nonebot.adapters.teamspeak.query import _parse, encode, execute
+from nonebot.adapters.teamspeak.query import _exchange, _parse, encode, execute
 
 
 def test_command_escaping() -> None:
@@ -21,6 +23,101 @@ def test_unescape_preserves_literal_backslashes() -> None:
     assert _parse("msg=\\\\s\\q\\") == {"msg": "\\s\\q\\"}
     with pytest.raises(ValueError, match="NUL"):
         encode("sendtextmessage", {"msg": "a\0b"})
+
+
+def test_encode_validation_and_booleans() -> None:
+    assert encode("servergroupdel", {"sgid": 10, "force": True, "dry": False}) == (
+        "servergroupdel sgid=10 force=1 dry=0"
+    )
+    with pytest.raises(ValueError, match="command"):
+        encode("BadCmd", {})
+    with pytest.raises(ValueError, match="flag"):
+        encode("clientlist", {}, flags="uid")
+    with pytest.raises(ValueError, match="flag"):
+        encode("clientlist", {}, flags=["-uid"])
+    with pytest.raises(ValueError, match="parameter"):
+        encode("clientinfo", {"bad-key": 1})
+    with pytest.raises(ValueError, match="parameter"):
+        encode("clientinfo", {"Return_Code": "1"})
+
+
+async def test_exchange_ts6_notify_and_protocol_errors() -> None:
+    written: list[bytes] = []
+    lines = iter(
+        [
+            b"TS6\r\n",
+            b"Welcome to TeamSpeak\r\n",
+            b"notifycliententerview clid=9\r\n",
+            b"virtualserver_id=1\r\n",
+            b"error id=0 msg=ok\r\n",
+        ]
+    )
+
+    async def readline() -> bytes:
+        return next(lines, b"")
+
+    assert await _exchange(written.append, readline, ["serverinfo"]) == [{"virtualserver_id": "1"}]
+    assert written == [b"serverinfo\n"]
+
+    for bad_stream in (
+        [b""],
+        [b"HTTP/1.1 200 OK\r\n"],
+        [b"TS3\r\n", b"Welcome\r\n", b"error id=abc msg=broken\r\n"],
+    ):
+        stream = iter(bad_stream)
+
+        async def bad_readline(it: Iterator[bytes] = stream) -> bytes:
+            return next(it, b"")
+
+        with pytest.raises(ConnectionError):
+            await _exchange(written.append, bad_readline, ["serverinfo"])
+
+
+async def test_execute_server_id_timeout_and_ssh_errors(
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    config = ClientConfig.model_validate(
+        {
+            "self_id": "demo",
+            "address": "localhost:9988",
+            "server_query": {
+                "host": "127.0.0.1",
+                "password": "secret",
+                "known_hosts": tmp_path / "known_hosts",
+                "server_id": 7,
+                "timeout": 0.05,
+            },
+        }
+    )
+
+    received_commands: list[list[str]] = []
+
+    async def fake_ssh(_: object, commands: list[str]) -> list[dict[str, str]]:
+        received_commands.append(commands)
+        return [{"ok": "1"}]
+
+    mocker.patch("nonebot.adapters.teamspeak.query._ssh", side_effect=fake_ssh)
+    assert await execute(config, "serverinfo", False) == [{"ok": "1"}]
+    assert received_commands == [["use sid=7", "serverinfo"]]
+
+    async def slow_ssh(_: object, _commands: list[str]) -> list[dict[str, str]]:
+        await asyncio.sleep(1)
+        return []
+
+    mocker.patch("nonebot.adapters.teamspeak.query._ssh", side_effect=slow_ssh)
+    with pytest.raises(NetworkError, match="TimeoutError"):
+        await execute(config, "serverinfo", True)
+
+    mocker.stopall()
+    mocker.patch.object(
+        asyncssh, "connect", side_effect=asyncssh.PermissionDenied("invalid password")
+    )
+    with pytest.raises(ActionFailed, match="authentication failed"):
+        await execute(config, "serverlist", True)
+
+    mocker.patch.object(asyncssh, "connect", side_effect=asyncssh.HostKeyNotVerifiable("mismatch"))
+    with pytest.raises(NetworkError, match="HostKeyNotVerifiable"):
+        await execute(config, "serverlist", True)
 
 
 async def test_raw_query() -> None:
