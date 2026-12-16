@@ -11,6 +11,6 @@ crate-type = ["cdylib"]
 [dependencies]
 pyo3 = { version = "0.30", features = ["abi3-py312"] }
 pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
-tokio = { version = "1", features = ["sync", "time"] }
+tokio = { version = "1", features = ["sync"] }
 tsclient-rs = "0.4.0"
-p256 = { version = "0.14", default-features = false }
+p256 = { version = "0.13.2", default-features = false }
