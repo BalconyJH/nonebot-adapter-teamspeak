@@ -151,6 +151,8 @@ async def test_client_admin(connection: tuple[Bot, MockType]) -> None:
     session.command.assert_awaited_once_with(r"privilegekeyuse token=abc+\/=")
     await bot.client_command("clientmove", {"cid": 2}, rows=[{"clid": 3}, {"clid": 4}])
     session.command.assert_awaited_with("clientmove cid=2 clid=3|clid=4")
+    with pytest.raises(ActionFailed):
+        await bot.server_query("serverlist", instance=True)
     with pytest.raises(ValueError):
         await bot.client_command("clientlist\nserverstop")
     session.command.side_effect = RuntimeError("denied")

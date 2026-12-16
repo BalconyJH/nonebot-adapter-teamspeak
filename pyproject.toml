@@ -4,7 +4,11 @@ description = "TeamSpeak channel and private text chat adapter for NoneBot2"
 version = "0.1.0"
 requires-python = ">=3.12"
 readme = "README.md"
-dependencies = ["nonebot2>=2.5.0,<3", "pydantic>=2.10,<3"]
+dependencies = [
+    "asyncssh>=2.20,<3",
+    "nonebot2>=2.5.0,<3",
+    "pydantic>=2.10,<3",
+]
 
 [build-system]
 requires = ["setuptools>=80", "setuptools-rust>=1.12,<2"]

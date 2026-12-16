@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, override
@@ -41,6 +42,8 @@ class Bot(BaseBot):
     def __init__(self, adapter: "Adapter", self_id: str, session: Session):
         super().__init__(adapter, self_id)
         self._session = session
+        self._query_lock = asyncio.Lock()
+        self._next_query = 0.0
         self.client_id = session.client_id
         self.uid = session.uid
         self.server_version = session.server_version
@@ -110,4 +113,23 @@ class Bot(BaseBot):
         """使用当前 UDP 客户端权限执行命令。"""
         return await self.call_api(
             "client_command", command=command, params=params, flags=flags, rows=rows
+        )
+
+    async def server_query(
+        self,
+        command: str,
+        params: Params | None = None,
+        *,
+        flags: Sequence[str] = (),
+        rows: Sequence[Params] = (),
+        instance: bool = False,
+    ) -> Rows:
+        """使用独立 ServerQuery 账号执行命令。instance=True 跳过选服。"""
+        return await self.call_api(
+            "server_query",
+            command=command,
+            params=params,
+            flags=flags,
+            rows=rows,
+            instance=instance,
         )

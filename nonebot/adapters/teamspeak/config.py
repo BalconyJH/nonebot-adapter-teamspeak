@@ -9,13 +9,26 @@ import re
 import socket
 import stat
 from tempfile import NamedTemporaryFile
-from typing import Self
+from typing import Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.IGNORECASE)
 _RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.IGNORECASE)
+
+
+class ServerQueryConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, hide_input_in_errors=True)
+
+    host: str = Field(min_length=1)
+    username: str = Field(default="serveradmin", min_length=1)
+    password: SecretStr = Field(min_length=1)
+    known_hosts: Path | None = None
+    protocol: Literal["ssh", "raw"] = "ssh"
+    port: int | None = Field(default=None, ge=1, le=65535)
+    server_id: int | None = Field(default=None, gt=0)
+    timeout: float = Field(default=10, gt=0)
 
 
 class ClientConfig(BaseModel):
@@ -28,6 +41,7 @@ class ClientConfig(BaseModel):
     direct: bool = False
     nickname: str = Field(default="NoneBot", min_length=1)
     server_token: SecretStr | None = Field(default=None, min_length=1)
+    server_query: ServerQueryConfig | None = None
     server_password: SecretStr | None = None
     channel_id: int | None = Field(default=None, gt=0, le=2**64 - 1)
     channel_password: SecretStr | None = None

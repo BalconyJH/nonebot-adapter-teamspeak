@@ -149,13 +149,26 @@ class Adapter(BaseAdapter):
             return [Channel(*row) for row in session.channels()]
         if api == "get_channel_clients":
             return [ChannelClient(*row) for row in session.channel_clients()]
-        if api == "client_command":
+        if api in {"server_query", "client_command"}:
             command = query.encode(
                 data["command"],
                 data.get("params") or {},
                 data.get("flags", ()),
                 data.get("rows", ()),
             )
+            if api == "server_query":
+                config = next(
+                    c for c in self.teamspeak_config.teamspeak_clients if c.self_id == bot.self_id
+                )
+                # A fresh login and "use" count towards the server's flood limit.
+                async with bot._query_lock:
+                    loop = asyncio.get_running_loop()
+                    if bot._next_query > loop.time():
+                        await asyncio.sleep(bot._next_query - loop.time())
+                    if self.bots.get(bot.self_id) is not bot:
+                        raise NetworkError(self.get_name(), "TeamSpeak session disconnected")
+                    bot._next_query = loop.time() + 1.0
+                    return await query.execute(config, command, data.get("instance", False))
             try:
                 return await session.command(command)
             except OSError as exc:

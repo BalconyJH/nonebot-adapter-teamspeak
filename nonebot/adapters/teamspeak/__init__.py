@@ -2,7 +2,7 @@
 
 from .adapter import Adapter
 from .bot import Bot, Channel, ChannelClient
-from .config import ClientConfig, Config
+from .config import ClientConfig, Config, ServerQueryConfig
 from .event import ChannelMessageEvent, Event, MessageEvent, PrivateMessageEvent
 from .message import Message, MessageSegment
 
@@ -19,4 +19,5 @@ __all__ = [
     "MessageEvent",
     "MessageSegment",
     "PrivateMessageEvent",
+    "ServerQueryConfig",
 ]
