@@ -9,7 +9,7 @@ from nonebot import get_plugin_config
 from nonebot.adapters import Adapter as BaseAdapter
 from nonebot.adapters import Bot as BaseBot
 
-from . import _native
+from . import _native, query
 from .bot import Bot, Channel, ChannelClient
 from .config import ClientConfig, Config, load_identity
 from .event import make_event
@@ -51,6 +51,7 @@ class Adapter(BaseAdapter):
             return
 
         delay = config.reconnect_interval
+        token = config.server_token
         while True:
             try:
                 async with asyncio.timeout(config.connect_timeout):
@@ -58,6 +59,7 @@ class Adapter(BaseAdapter):
                         identity=identity.strip(),
                         address=await config.connect_address(),
                         nickname=config.nickname,
+                        server_token=token.get_secret_value() if token else None,
                         server_password=config.server_password.get_secret_value()
                         if config.server_password
                         else None,
@@ -66,6 +68,7 @@ class Adapter(BaseAdapter):
                         if config.channel_password
                         else None,
                     )
+                token = None  # One-shot client_default_token for this identity.
                 delay = config.reconnect_interval
                 try:
                     await self._listen(config, session)
@@ -146,6 +149,19 @@ class Adapter(BaseAdapter):
             return [Channel(*row) for row in session.channels()]
         if api == "get_channel_clients":
             return [ChannelClient(*row) for row in session.channel_clients()]
+        if api == "client_command":
+            command = query.encode(
+                data["command"],
+                data.get("params") or {},
+                data.get("flags", ()),
+                data.get("rows", ()),
+            )
+            try:
+                return await session.command(command)
+            except OSError as exc:
+                raise NetworkError(self.get_name(), "TeamSpeak command failed") from exc
+            except RuntimeError as exc:
+                raise ActionFailed(self.get_name(), str(exc)) from exc
         if api not in {"send_private_message", "send_channel_message"}:
             raise ApiNotAvailable(self.get_name(), api)
 

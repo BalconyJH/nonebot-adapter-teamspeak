@@ -27,6 +27,7 @@ class ClientConfig(BaseModel):
     address: str
     direct: bool = False
     nickname: str = Field(default="NoneBot", min_length=1)
+    server_token: SecretStr | None = Field(default=None, min_length=1)
     server_password: SecretStr | None = None
     channel_id: int | None = Field(default=None, gt=0, le=2**64 - 1)
     channel_password: SecretStr | None = None

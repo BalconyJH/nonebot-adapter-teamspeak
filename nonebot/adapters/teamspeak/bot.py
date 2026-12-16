@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, override
 
@@ -12,6 +13,7 @@ from nonebot.adapters import MessageSegment as BaseSegment
 from ._native import Session
 from .event import ChannelMessageEvent, MessageEvent, PrivateMessageEvent
 from .message import Message, MessageSegment
+from .query import Params, Rows
 
 if TYPE_CHECKING:
     from .adapter import Adapter
@@ -90,3 +92,22 @@ class Bot(BaseBot):
 
     async def get_channel_clients(self) -> list[ChannelClient]:
         return await self.call_api("get_channel_clients")
+
+    async def use_privilege_key(self, token: str) -> None:
+        """为当前客户端兑换一次性权限密钥。"""
+        if not token.strip():
+            raise ValueError("Empty privilege key")
+        await self.client_command("privilegekeyuse", {"token": token})
+
+    async def client_command(
+        self,
+        command: str,
+        params: Params | None = None,
+        *,
+        flags: Sequence[str] = (),
+        rows: Sequence[Params] = (),
+    ) -> Rows:
+        """使用当前 UDP 客户端权限执行命令。"""
+        return await self.call_api(
+            "client_command", command=command, params=params, flags=flags, rows=rows
+        )

@@ -6,6 +6,7 @@ from nonebot.config import Env
 from nonebot.drivers.none import Driver
 from nonebot.exception import ActionFailed, ApiNotAvailable, NetworkError
 from nonebug import App
+from pydantic import SecretStr
 import pytest
 import pytest_asyncio
 from pytest_mock import MockerFixture, MockType
@@ -19,7 +20,9 @@ from nonebot.adapters.teamspeak import bot as bot_module
 async def connection(
     mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[tuple[Bot, MockType]]:
-    client = ClientConfig(self_id="demo", address="localhost", reconnect_interval=0.01)
+    client = ClientConfig(
+        self_id="demo", address="localhost", server_token=SecretStr("once"), reconnect_interval=0.01
+    )
     config = Config(teamspeak_clients=[client])
     monkeypatch.setattr(adapter_module, "get_plugin_config", mocker.Mock(return_value=config))
     monkeypatch.setattr(adapter_module, "load_identity", mocker.Mock(return_value="identity"))
@@ -49,6 +52,8 @@ async def connection(
             send_private=mocker.AsyncMock(),
             inbox=inbox,
             connected=connected,
+            token=kwargs["server_token"],
+            command=mocker.AsyncMock(return_value=[]),
         )
         sessions.append(session)
         return session
@@ -99,6 +104,7 @@ async def test_reconnect(connection: tuple[Bot, MockType]) -> None:
     session.inbox.put_nowait(None)
     current = await asyncio.wait_for(session.connected.get(), 3)
     assert current.client_id != bot.client_id
+    assert session.token == "once" and getattr(current._session, "token", "missing") is None
     with pytest.raises(NetworkError):
         await bot.get_channel_list()
 
@@ -137,3 +143,16 @@ async def test_private_message_api(app: App, mocker: MockerFixture) -> None:
             adapter=adapter,
         )
         await bot.send_private_message(9, "pong", uid="peer")
+
+
+async def test_client_admin(connection: tuple[Bot, MockType]) -> None:
+    bot, session = connection
+    await bot.use_privilege_key("abc+/=")
+    session.command.assert_awaited_once_with(r"privilegekeyuse token=abc+\/=")
+    await bot.client_command("clientmove", {"cid": 2}, rows=[{"clid": 3}, {"clid": 4}])
+    session.command.assert_awaited_with("clientmove cid=2 clid=3|clid=4")
+    with pytest.raises(ValueError):
+        await bot.client_command("clientlist\nserverstop")
+    session.command.side_effect = RuntimeError("denied")
+    with pytest.raises(ActionFailed):
+        await bot.client_command("banlist")

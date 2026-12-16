@@ -33,7 +33,8 @@ struct Session {
 }
 
 #[pyfunction]
-#[pyo3(signature = (identity, address, nickname, server_password=None, channel_id=None, channel_password=None))]
+#[pyo3(signature = (identity, address, nickname, server_password=None, channel_id=None, channel_password=None, server_token=None))]
+#[allow(clippy::too_many_arguments)]
 fn connect(
     py: Python<'_>,
     identity: String,
@@ -42,6 +43,7 @@ fn connect(
     server_password: Option<String>,
     channel_id: Option<u64>,
     channel_password: Option<String>,
+    server_token: Option<String>,
 ) -> PyResult<Bound<'_, PyAny>> {
     let identity = tsclient_rs::identity_from_string(&identity).map_err(translate)?;
     if identity.offset < 0 || p256::SecretKey::from_slice(&identity.private_key).is_err() {
@@ -50,6 +52,7 @@ fn connect(
     future_into_py(py, async move {
         let options = ClientOptions {
             server_password,
+            privilege_key: server_token,
             default_channel: channel_id.map(|id| format!("/{id}")),
             default_channel_password: channel_password.clone(),
             ..Default::default()
@@ -201,6 +204,16 @@ impl Session {
             }
             client
                 .send_private_message(client_id, &text)
+                .await
+                .map_err(translate)
+        })
+    }
+
+    fn command<'py>(&self, py: Python<'py>, command: String) -> PyResult<Bound<'py, PyAny>> {
+        let client = self.client.clone();
+        future_into_py(py, async move {
+            client
+                .exec_command_with_response(&command, 10_000)
                 .await
                 .map_err(translate)
         })
