@@ -35,7 +35,7 @@ TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"127.0.0.1:9987","nickname":"None
 
 未指定频道时，机器人会加入服务器的默认频道。要指定频道，在客户端对象中添加 `"channel_id":2`。每个客户端同时加入一个频道，监听多个频道时请为每个客户端设置不同的 `self_id` 和昵称。
 
-首次启动会在 `.teamspeak/demo.identity` 保存身份私钥。请妥善备份，避免提交到版本库。
+新身份默认保存在 Localstore 数据目录的 `teamspeak/` 下，升级时沿用已有的 `.teamspeak/demo.identity`。请备份[身份文件](configuration.md#identities)，避免将私钥提交到版本库。
 
 ### 3. 注册适配器并验证收发
 

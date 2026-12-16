@@ -24,7 +24,7 @@ TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"127.0.0.1:9987","nickname":"None
 
 重启机器人，在 TeamSpeak 客户端查看机器人的服务器组，或用下文的 [Query 验证示例](#verify-groups)核对成员身份。仅看到机器人上线无法确认授权成功。
 
-确认后从配置中删除 `server_token`，备份 `.teamspeak/demo.identity`。同一进程首次连接成功后，自动重连会省略密钥。重启进程会重新读取配置。
+确认后从配置中删除 `server_token`，备份当前使用的[身份私钥](configuration.md#identities)。同一进程首次连接成功后，自动重连会省略密钥。重启进程会重新读取配置。
 
 ### 在线兑换
 
@@ -141,9 +141,7 @@ await bot.server_query("sendtextmessage", {"targetmode": 3, "target": 1, "msg": 
 先从 `servergrouplist` 核对目标组编号和权限。下例为服务器组 10 创建密钥。只通过可信渠道交付密钥，避免打印返回值或将其发到频道。
 
 ```python
-created = await bot.server_query(
-    "privilegekeyadd", {"tokentype": 0, "tokenid1": 10, "tokenid2": 0}
-)
+created = await bot.server_query("privilegekeyadd", {"tokentype": 0, "tokenid1": 10, "tokenid2": 0})
 token = created[0]["token"]
 ```
 

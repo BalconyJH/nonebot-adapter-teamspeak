@@ -12,7 +12,7 @@ TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"voice.example.com:9987","nicknam
 
 固定频道后，如果机器人被移到其他频道，适配器会停止收发其他频道的文字消息，私聊仍然可用。遇到错误 `781` 时先核对频道编号和频道密码。
 
-## 多客户端与身份文件
+## 多客户端与身份文件 {#identities}
 
 一个客户端同时只能加入一个频道。监听两个频道时，分别设置标识、昵称和目标频道。
 
@@ -20,13 +20,22 @@ TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"voice.example.com:9987","nicknam
 TEAMSPEAK_CLIENTS=[{"self_id":"lobby","address":"voice.example.com","nickname":"LobbyBot","channel_id":1},{"self_id":"games","address":"voice.example.com","nickname":"GameBot","channel_id":2}]
 ```
 
-首次启动会生成 `.teamspeak/lobby.identity` 和 `.teamspeak/games.identity`。文件含身份私钥，请分别备份并排除在版本控制之外。更换 `self_id` 会改变默认路径。要沿用已有身份，请用 `identity_file` 指向原文件。跨服务器迁移后重新核对 UID 和权限组。
+适配器会随安装引入 [Localstore](https://nonebot.dev/docs/best-practice/data-storing)，无需手动注册。每个客户端按以下顺序选择身份。
+
+1. 配置 `identity` 时直接使用私钥，不读写身份文件。适合通过部署环境注入已有身份。不要同时配置 `identity_file`。
+2. 配置 `identity_file` 时使用指定文件。文件不存在时会生成并保存新身份。
+3. 两项都省略时，先查找旧版的 `.teamspeak/<self_id>.identity`。找到后原地复用，不复制或删除。迁移时请保留旧文件，或将 `identity_file` 指向备份。
+4. 没有旧文件时，使用 Localstore 数据目录下的 `teamspeak/<摘要>.identity`。摘要是 `self_id` 的 UTF-8 字节的 SHA-256 十六进制值。首次启动生成身份，重启时复用。
+
+在机器人项目中运行 `nb localstore`，查看 `Data Dir`。默认情况下，同一系统用户的多个项目可能共享数据目录，使用相同 `self_id` 的机器人也会共享默认身份。要隔离项目，可以在各自的 `.env` 中设置 `LOCALSTORE_USE_CWD=true`，将新身份保存在项目的 `data/teamspeak/` 下。此设置影响所有使用 Localstore 的插件。仅需隔离单个客户端时，建议指定 `identity_file`。
+
+身份私钥决定客户端 UID。请备份私钥并将其排除在版本控制之外。更换 `self_id` 或数据目录前，先确认新路径能读取原身份，避免生成新 UID 后失去原有权限。
 
 ## 客户端配置项
 
 | 字段 | 默认值 | 用途 |
 | --- | --- | --- |
-| `self_id` | 必填 | NoneBot 内唯一的机器人标识，也用于身份文件名 |
+| `self_id` | 必填 | NoneBot 内唯一的机器人标识，用于计算默认身份文件名 |
 | `address` | 必填 | 域名或 IP，可附带 UDP 端口，默认 9987 |
 | `direct` | `false` | 启用后仅通过系统 DNS 或 hosts 解析地址，跳过 TeamSpeak 昵称、SRV 和 TSDNS 查询 |
 | `nickname` | `NoneBot` | 服务器显示昵称 |
@@ -35,7 +44,8 @@ TEAMSPEAK_CLIENTS=[{"self_id":"lobby","address":"voice.example.com","nickname":"
 | `server_query` | 无 | 独立的 ServerQuery 管理账号配置 |
 | `server_password` | 无 | 服务器密码 |
 | `channel_password` | 无 | 目标频道密码 |
-| `identity_file` | `.teamspeak/<self_id>.identity` | 相对于工作目录或使用绝对路径 |
+| `identity` | 无 | 已有的 TeamSpeak 客户端身份私钥，与 `identity_file` 互斥 |
+| `identity_file` | 无 | 相对于工作目录或使用绝对路径 |
 | `security_level` | 8 | 首次生成身份的安全等级，范围 0 到 20 |
 | `connect_timeout` | 20 | 连接超时秒数 |
 | `reconnect_interval` | 5 | 重试初始间隔秒数，连续失败时翻倍，通常上限 60 秒 |
@@ -92,7 +102,7 @@ docker compose up -d --build
 docker compose logs -f bot
 ```
 
-镜像运行 `examples/bot.py`，默认身份文件保存在挂载到 `/app/.teamspeak` 的 `identities` 命名卷。重建容器时保持 Compose 项目名和 `self_id` 不变，避免用 `down -v` 删除身份卷。已有本地身份需要单独迁移并允许容器用户 UID 10001 读写，镜像不会打包本机的私钥或 `.env`。
+镜像运行 `examples/bot.py`，并将 `LOCALSTORE_DATA_DIR` 设为 `/app/.teamspeak`。新身份保存在 `identities` 命名卷的 `teamspeak/` 子目录，旧身份仍从卷根目录读取。重建容器时保持 Compose 项目名和 `self_id` 不变，避免用 `down -v` 删除身份卷。已有本地身份需要单独迁移并允许容器用户 UID 10001 读写，镜像不会打包本机的私钥或 `.env`。
 
 ### 在容器中使用 SSH Query {#docker-ssh}
 
