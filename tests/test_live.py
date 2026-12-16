@@ -4,20 +4,22 @@ import asyncio
 import base64
 import os
 from pathlib import Path
-from typing import Any
 
 from nonebot.matcher import Matcher
 import pytest
 
 import nonebot
 from nonebot.adapters.teamspeak import Adapter, Bot, MessageEvent, _native
+from nonebot.adapters.teamspeak.types import ConnectionOptions
 
 
-@pytest.mark.skipif(not os.getenv("TS_TEST_ADDRESS"), reason="needs an isolated TeamSpeak server")
+@pytest.mark.skipif(
+    not os.getenv("TS_TEST_ADDRESS", ""), reason="needs an isolated TeamSpeak server"
+)
 async def test_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     address = os.environ["TS_TEST_ADDRESS"]
     channel_id = int(os.environ["TS_TEST_CHANNEL"])
-    settings: dict[str, Any] = {
+    settings: ConnectionOptions = {
         "address": address,
         "channel_id": channel_id,
         "server_password": os.getenv("TS_TEST_PASSWORD"),
@@ -57,11 +59,11 @@ async def test_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         bot = driver.bots["nb-check"]
         assert isinstance(bot, Bot)
         version = bot.server_version.split(" ", 1)[0]
-        if expected := os.getenv("TS_TEST_VERSION"):
+        if expected := os.getenv("TS_TEST_VERSION", ""):
             assert version == expected
         assert version
         uid_bytes = {"3": 20, "6": 32}.get(version.split(".", 1)[0])
-        if uid_bytes:
+        if uid_bytes is not None:
             assert len(base64.b64decode(bot.uid, validate=True)) == uid_bytes
         assert bot.channel_id == channel_id
         assert channel_id in {ch.channel_id for ch in await bot.get_channel_list()}

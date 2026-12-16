@@ -1,7 +1,7 @@
 """TeamSpeak command encoding and isolated ServerQuery sessions."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 import re
 
@@ -9,10 +9,8 @@ from nonebot.exception import ActionFailed, NetworkError
 
 from . import _native
 from .config import ClientConfig, ServerQueryConfig, split_address
-
-type Params = Mapping[str, str | int | bool]
-type Rows = list[dict[str, str]]
-
+from .types import Params as Params
+from .types import Rows as Rows
 
 _NAME = re.compile(r"\w+", re.ASCII)
 
@@ -136,7 +134,7 @@ async def execute(config: ClientConfig, command: str, instance: bool) -> Rows:
     if not instance:
         target = (
             f"sid={query.server_id}"
-            if query.server_id
+            if query.server_id is not None
             else f"port={split_address(config.address)[1]}"
         )
         commands.insert(0, f"use {target}")

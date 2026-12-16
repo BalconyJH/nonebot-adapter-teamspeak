@@ -13,13 +13,11 @@ from nonebot.adapters import MessageSegment as BaseSegment
 
 from ._native import Session
 from .event import ChannelMessageEvent, MessageEvent, PrivateMessageEvent
-from .message import Message, MessageSegment
-from .query import Params, Rows
+from .types import Content as Content
+from .types import Params, Rows
 
 if TYPE_CHECKING:
     from .adapter import Adapter
-
-type Content = str | Message | MessageSegment
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,6 +5,7 @@ from .bot import Bot, Channel, ChannelClient
 from .config import ClientConfig, Config, ServerQueryConfig
 from .event import ChannelMessageEvent, Event, MessageEvent, PrivateMessageEvent
 from .message import Message, MessageSegment
+from .types import Content, Params, Rows
 
 __all__ = [
     "Adapter",
@@ -14,10 +15,13 @@ __all__ = [
     "ChannelMessageEvent",
     "ClientConfig",
     "Config",
+    "Content",
     "Event",
     "Message",
     "MessageEvent",
     "MessageSegment",
+    "Params",
     "PrivateMessageEvent",
+    "Rows",
     "ServerQueryConfig",
 ]
