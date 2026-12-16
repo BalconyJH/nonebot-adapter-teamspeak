@@ -20,3 +20,4 @@ wheelhouse/
 !.env.docker.example
 
 .idea/
+.codex/
