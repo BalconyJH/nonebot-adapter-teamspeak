@@ -1,11 +1,12 @@
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, override
+from typing import Any, Literal, Unpack, overload, override
 
 from nonebot.exception import ActionFailed
 from nonebot.message import handle_event
 
+from nonebot.adapters import Adapter as BaseAdapter
 from nonebot.adapters import Bot as BaseBot
 from nonebot.adapters import Event as BaseEvent
 from nonebot.adapters import Message as BaseMessage
@@ -13,11 +14,8 @@ from nonebot.adapters import MessageSegment as BaseSegment
 
 from ._native import Session
 from .event import ChannelMessageEvent, MessageEvent, PrivateMessageEvent
+from .types import ChannelMessageArgs, CommandArgs, Params, PrivateMessageArgs, QueryArgs, Rows
 from .types import Content as Content
-from .types import Params, Rows
-
-if TYPE_CHECKING:
-    from .adapter import Adapter
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,14 +35,14 @@ class ChannelClient:
 class Bot(BaseBot):
     """一个 TeamSpeak 登录会话。断线重连后会获得新的 Bot 对象。"""
 
-    def __init__(self, adapter: "Adapter", self_id: str, session: Session):
+    def __init__(self, adapter: BaseAdapter, self_id: str, session: Session) -> None:
         super().__init__(adapter, self_id)
         self._session = session
         self._query_lock = asyncio.Lock()
         self._next_query = 0.0
-        self.client_id = session.client_id
-        self.uid = session.uid
-        self.server_version = session.server_version
+        self.client_id: int = session.client_id
+        self.uid: str = session.uid
+        self.server_version: str = session.server_version
 
     @property
     def channel_id(self) -> int:
@@ -57,9 +55,46 @@ class Bot(BaseBot):
     async def handle_event(self, event: MessageEvent) -> None:
         await handle_event(self, event)
 
+    @overload
+    async def call_api(self, api: Literal["get_channel_list"]) -> list[Channel]: ...
+
+    @overload
+    async def call_api(self, api: Literal["get_channel_clients"]) -> list[ChannelClient]: ...
+
+    @overload
+    async def call_api(
+        self, api: Literal["send_channel_message"], **data: Unpack[ChannelMessageArgs]
+    ) -> None: ...
+
+    @overload
+    async def call_api(
+        self, api: Literal["send_private_message"], **data: Unpack[PrivateMessageArgs]
+    ) -> None: ...
+
+    @overload
+    async def call_api(
+        self, api: Literal["client_command"], **data: Unpack[CommandArgs]
+    ) -> Rows: ...
+
+    @overload
+    async def call_api(self, api: Literal["server_query"], **data: Unpack[QueryArgs]) -> Rows: ...
+
+    @overload
+    async def call_api(self, api: str, **data: object) -> object: ...
+
+    @override
+    async def call_api(self, api: str, **data: object) -> object:
+        """通过 NoneBot 钩子调用 API。动态名称的结果需由调用者收窄。"""
+        return await super().call_api(api, **data)
+
     @override
     async def send(
-        self, event: BaseEvent, message: str | BaseMessage[Any] | BaseSegment[Any], **kwargs: Any
+        self,
+        event: BaseEvent,
+        message: str | BaseMessage[Any] | BaseSegment[Any],
+        *,
+        at_sender: bool = False,
+        **kwargs: object,
     ) -> None:
         """回复事件来源。频道消息可通过 at_sender=True 添加昵称前缀。"""
         if not isinstance(event, MessageEvent) or event.self_id != self.self_id:
@@ -71,7 +106,7 @@ class Bot(BaseBot):
                 event.invoker_id, str(message), uid=event.invoker_uid or None
             )
         elif isinstance(event, ChannelMessageEvent):
-            prefix = f"@{event.invoker_name} " if kwargs.get("at_sender") else ""
+            prefix = f"@{event.invoker_name} " if at_sender else ""
             await self.send_channel_message(prefix + str(message), channel_id=event.channel_id)
         else:
             raise ValueError("Unknown TeamSpeak message type")

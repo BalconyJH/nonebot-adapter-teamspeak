@@ -1,5 +1,5 @@
 import asyncio
-from typing import Any, override
+from typing import Literal, Protocol, cast, override
 
 import anyio
 from nonebot.drivers import Driver
@@ -15,19 +15,25 @@ from . import _native, query
 from .bot import Bot, Channel, ChannelClient
 from .config import ClientConfig, Config, load_identity
 from .event import MessageEvent, make_event
+from .types import QueryArgs, Rows
 
-log = logger_wrapper("TeamSpeak")
+
+class _Logger(Protocol):
+    def __call__(self, level: str, message: str, exception: Exception | None = None) -> None: ...
+
+
+log: _Logger = cast(_Logger, logger_wrapper("TeamSpeak"))
 
 
 def _secret(value: SecretStr | None) -> str | None:
-    return value.get_secret_value() if value else None
+    return value.get_secret_value() if value is not None and len(value) else None
 
 
 class Adapter(BaseAdapter):
     @override
-    def __init__(self, driver: Driver, **kwargs: Any) -> None:
+    def __init__(self, driver: Driver, **kwargs: object) -> None:
         super().__init__(driver, **kwargs)
-        self.teamspeak_config = get_plugin_config(Config)
+        self.teamspeak_config: Config = get_plugin_config(Config)
         self._clients = {c.self_id: c for c in self.teamspeak_config.teamspeak_clients}
         if any(c.identity is None and c.identity_file is None for c in self._clients.values()):
             require("nonebot_plugin_localstore")
@@ -35,7 +41,7 @@ class Adapter(BaseAdapter):
 
     @classmethod
     @override
-    def get_name(cls) -> str:
+    def get_name(cls) -> Literal["TeamSpeak"]:
         return "TeamSpeak"
 
     async def _start(self) -> None:
@@ -125,7 +131,7 @@ class Adapter(BaseAdapter):
             finally:
                 self.bot_disconnect(bot)
 
-    async def _server_query(self, bot: Bot, command: str, instance: bool) -> query.Rows:
+    async def _server_query(self, bot: Bot, command: str, instance: bool) -> Rows:
         # Serialise fresh logins and recheck the connection after waiting.
         async with bot._query_lock:
             loop = asyncio.get_running_loop()
@@ -136,7 +142,9 @@ class Adapter(BaseAdapter):
             return await query.execute(self._clients[bot.self_id], command, instance)
 
     @override
-    async def _call_api(self, bot: BaseBot, api: str, **data: Any) -> Any:
+    async def _call_api(
+        self, bot: BaseBot, api: str, **data: object
+    ) -> list[Channel] | list[ChannelClient] | Rows | None:
         if not isinstance(bot, Bot) or self.bots.get(bot.self_id) is not bot:
             raise NetworkError(self.get_name(), "TeamSpeak session disconnected")
         log("DEBUG", f"{bot.self_id} 调用 API {escape_tag(api)}")
@@ -147,14 +155,16 @@ class Adapter(BaseAdapter):
             return [ChannelClient(*row) for row in session.channel_clients()]
         try:
             if api in {"server_query", "client_command"}:
+                # NoneBot forwards the keyword arguments through untyped API hooks.
+                args = cast(QueryArgs, data)
                 command = query.encode(
-                    data["command"],
-                    data.get("params") or {},
-                    data.get("flags", ()),
-                    data.get("rows", ()),
+                    args["command"],
+                    args.get("params") or {},
+                    args.get("flags", ()),
+                    args.get("rows", ()),
                 )
                 if api == "server_query":
-                    return await self._server_query(bot, command, data.get("instance", False))
+                    return await self._server_query(bot, command, args.get("instance", False))
                 return await session.command(command)
 
             if api not in {"send_private_message", "send_channel_message"}:
@@ -166,14 +176,18 @@ class Adapter(BaseAdapter):
                 client_id = data["client_id"]
                 if not isinstance(client_id, int) or not 1 <= client_id <= 65535:
                     raise ValueError("Invalid TeamSpeak client ID")
-                return await session.send_private(client_id, text, data.get("uid"))
+                uid = data.get("uid")
+                if uid is not None and not isinstance(uid, str):
+                    raise TypeError("Expected a TeamSpeak UID string")
+                await session.send_private(client_id, text, uid)
+                return None
 
-            channel_id = data.get("channel_id")
-            if channel_id is None:
-                channel_id = bot.channel_id
-            if channel_id != bot.channel_id:
+            channel_id = bot.channel_id
+            expected = data.get("channel_id")
+            if expected is not None and expected != channel_id:
                 raise ActionFailed(self.get_name(), "Cannot send outside the current channel")
-            return await session.send_channel(channel_id, text)
+            await session.send_channel(channel_id, text)
+            return None
         except OSError as exc:
             message = "TeamSpeak command failed" if api == "client_command" else str(exc)
             raise NetworkError(self.get_name(), message) from exc

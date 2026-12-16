@@ -11,7 +11,15 @@ import pytest
 import pytest_asyncio
 from pytest_mock import MockerFixture, MockType
 
-from nonebot.adapters.teamspeak import Adapter, Bot, ClientConfig, Config, MessageEvent
+from nonebot.adapters.teamspeak import (
+    Adapter,
+    Bot,
+    ClientConfig,
+    Config,
+    MessageEvent,
+    _native,
+    query,
+)
 from nonebot.adapters.teamspeak import adapter as adapter_module
 from nonebot.adapters.teamspeak import bot as bot_module
 
@@ -40,7 +48,9 @@ async def connection(
                 raise ConnectionError("disconnected")
             return payload
 
-        session = mocker.Mock(
+        session = mocker.create_autospec(
+            _native.Session,
+            instance=True,
             client_id=len(sessions) + 1,
             channel_id=42,
             nickname="Bot",
@@ -58,7 +68,7 @@ async def connection(
         sessions.append(session)
         return session
 
-    monkeypatch.setattr(adapter_module._native, "connect", connect)
+    monkeypatch.setattr(_native, "connect", connect)
     register = adapter.bot_connect
 
     def on_connect(bot: Bot) -> None:
@@ -187,7 +197,7 @@ async def test_queued_query_rechecks_session(
     connection: tuple[Bot, MockType], mocker: MockerFixture
 ) -> None:
     bot, session = connection
-    execute = mocker.patch.object(adapter_module.query, "execute")
+    execute = mocker.patch.object(query, "execute")
     async with asyncio.timeout(3):
         async with bot._query_lock:
             task = asyncio.create_task(bot.server_query("serverlist", instance=True))
