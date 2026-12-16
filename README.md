@@ -4,61 +4,80 @@
 
 <div align="center">
 
-# NoneBot-Adapter-TeamSpeak
+# NoneBot Adapter TeamSpeak
 
-_✨ 让 NoneBot2 加入你的 TeamSpeak 频道 ✨_
+让 NoneBot2 以独立客户端加入 TeamSpeak 频道，响应频道消息和私聊。
 
-[快速开始](https://balconyjh.github.io/nonebot-adapter-teamspeak/) · [配置与 Docker 部署](https://balconyjh.github.io/nonebot-adapter-teamspeak/configuration.html) · [插件开发](https://balconyjh.github.io/nonebot-adapter-teamspeak/api.html)
+[安装与运行](#快速开始) · [配置与 Docker 部署](docs/configuration.md) · [服务器管理](docs/admin.md) · [插件 API](docs/api.md) · [PyPI](https://pypi.org/project/nonebot-adapter-teamspeak/)
 
 </div>
 
-这个适配器让 NoneBot2 以普通客户端身份连接 TeamSpeak 3 或 6，无需安装 TeamSpeak 桌面客户端，也无需 ServerQuery 账号。
+## TeamSpeak 支持矩阵
 
-## 支持矩阵
+| 服务端实测版本 | 频道文字与私聊 | 管理员 Token | ServerQuery |
+| --- | :---: | :---: | :---: |
+| TS3 `3.13.9` | ✅ | ✅ | SSH、Raw TCP |
+| TS6 `6.0.0-beta15` | ✅ | ✅ | SSH |
 
-| 功能 | TeamSpeak 3 | TeamSpeak 6 | 说明 |
-| --- | :---: | :---: | --- |
-| 频道文字 | ✅ | ✅ | 在当前频道收发消息 |
-| 私聊 | ✅ | ✅ | 与在线用户收发文字消息 |
-| 频道查询 | ✅ | ✅ | 获取频道列表和当前频道的可见成员 |
-| 身份保存 | ✅ | ✅ | 首次登录时生成身份，重启后复用 |
-| 断线重连 | ✅ | ✅ | 连接中断后自动重试 |
-| 多客户端 | ✅ | ✅ | 同一个 NoneBot 实例可连接多个频道，每个客户端同时加入一个频道 |
-| 语音通话 | ❌ | ❌ | |
-| 全服广播 | ❌ | ❌ | |
+日常聊天无需桌面客户端或 ServerQuery 账号。支持查询频道和当前频道成员、保存身份、断线重连和多客户端登录。暂不支持语音通话。
 
-## 安装
+## 快速开始
 
-需要 Python 3.12+。安装适合当前平台的预编译 Wheel 时无需 Rust。
+### 1. 安装
 
-包发布到 PyPI 后，在已有的 NoneBot 项目中任选一种方式安装：
+需要 Python 3.12 或更高版本。在已有的 NoneBot 项目中任选一种方式安装。
 
 ```sh
 uv add nonebot-adapter-teamspeak
 # 或
-python -m pip install nonebot-adapter-teamspeak
+nb adapter install nonebot-adapter-teamspeak
 ```
 
-首次发布前，可以从 [GitHub Actions](https://github.com/BalconyJH/nonebot-adapter-teamspeak/actions/workflows/ci.yml) 下载对应平台的 Wheel，见[安装步骤](https://balconyjh.github.io/nonebot-adapter-teamspeak/#wheel)。
+想直接运行[示例机器人](examples/bot.py)，可参考 [`.env.example`](.env.example) 配置仓库根目录的 `.env`，然后运行 `uv run --locked python examples/bot.py`，也可使用 [Docker 部署](docs/configuration.md)。
 
-## 接入 NoneBot
+### 2. 配置服务器
 
-在 `nonebot.init()` 之后、`nonebot.run()` 之前注册适配器：
-
-```python
-import nonebot
-from nonebot.adapters.teamspeak import Adapter
-
-nonebot.get_driver().register_adapter(Adapter)
-```
-
-在项目的 `.env` 中添加客户端配置，把 `address` 换成服务器地址和 UDP 端口：
+在项目的 `.env` 中添加一行，把 `address` 换成服务器地址和语音 UDP 端口。
 
 ```dotenv
 TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"127.0.0.1:9987","nickname":"NoneBot"}]
 ```
 
-重启后，频道成员列表里会出现 `NoneBot`。试试[写一个回复命令](https://balconyjh.github.io/nonebot-adapter-teamspeak/api.html)，让它在频道和私聊中回应 `/hello`。
+未指定频道时，机器人会加入服务器的默认频道。要指定频道，在客户端对象中添加 `"channel_id":2`。每个客户端同时加入一个频道，监听多个频道时请为每个客户端设置不同的 `self_id` 和昵称。
+
+首次启动会在 `.teamspeak/demo.identity` 保存身份私钥。请妥善备份，避免提交到版本库。
+
+### 3. 注册适配器并验证收发
+
+在项目入口的 `nonebot.init()` 之后、`nonebot.run()` 之前加入以下代码。示例同时注册一个测试命令。
+
+```python
+import nonebot
+from nonebot import on_command
+from nonebot.adapters.teamspeak import Adapter
+from nonebot.matcher import Matcher
+
+nonebot.get_driver().register_adapter(Adapter)
+ping = on_command("ping")
+
+
+@ping.handle()
+async def handle_ping(matcher: Matcher) -> None:
+    await matcher.finish("pong")
+```
+
+启动项目，确认频道成员中出现 `NoneBot`。使用默认命令前缀时，在同一频道发送 `@NoneBot /ping`，或向机器人私聊发送 `/ping`，应在原会话收到 `pong`。
+
+## 服务器管理
+
+| 目标 | 客户端配置 | 插件调用 |
+| --- | --- | --- |
+| 给机器人身份授予权限组 | `server_token` 一次性权限密钥 | `await bot.client_command("servergrouplist")` |
+| 使用独立账号管理服务器实例 | `server_query` 连接与账号信息 | `await bot.server_query("serverlist", instance=True)` |
+
+两种方式可以同时使用。确认机器人已加入目标权限组后，从配置中移除一次性密钥并保留身份文件。管理操作和全服广播受对应账号权限限制，插件应校验调用者的 UID。
+
+详见[管理员配置与命令示例](docs/admin.md)。
 
 ## 致谢
 

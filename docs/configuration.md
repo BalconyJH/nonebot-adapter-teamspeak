@@ -1,10 +1,28 @@
-# 配置与兼容性
+# 配置与 Docker 部署
 
-`TEAMSPEAK_CLIENTS` 是单行 JSON 数组，默认为空。每个对象对应一个客户端。修改后重启 NoneBot。
+在项目的 `.env` 中设置 `TEAMSPEAK_CLIENTS`。它是单行 JSON 数组，每个对象会启动一个客户端。留空数组 `[]` 时不创建连接。修改配置后重启 NoneBot。
+
+## 加入指定频道
+
+下例登录有入服密码的服务器并加入需要密码的频道 2。没有密码时删除相应字段，使用默认频道时省略 `channel_id`。
 
 ```dotenv
-TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"127.0.0.1:9987","channel_id":2}]
+TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"voice.example.com:9987","nickname":"NoneBot","server_password":"替换为入服密码","channel_id":2,"channel_password":"替换为频道密码"}]
 ```
+
+固定频道后，如果机器人被移到其他频道，适配器会停止收发其他频道的文字消息，私聊仍然可用。遇到错误 `781` 时先核对频道编号和频道密码。
+
+## 多客户端与身份文件
+
+一个客户端同时只能加入一个频道。监听两个频道时，分别设置标识、昵称和目标频道。
+
+```dotenv
+TEAMSPEAK_CLIENTS=[{"self_id":"lobby","address":"voice.example.com","nickname":"LobbyBot","channel_id":1},{"self_id":"games","address":"voice.example.com","nickname":"GameBot","channel_id":2}]
+```
+
+首次启动会生成 `.teamspeak/lobby.identity` 和 `.teamspeak/games.identity`。文件含身份私钥，请分别备份并排除在版本控制之外。更换 `self_id` 会改变默认路径。要沿用已有身份，请用 `identity_file` 指向原文件。跨服务器迁移后重新核对 UID 和权限组。
+
+## 客户端配置项
 
 | 字段 | 默认值 | 用途 |
 | --- | --- | --- |
@@ -13,6 +31,8 @@ TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"127.0.0.1:9987","channel_id":2}]
 | `direct` | `false` | 启用后仅通过系统 DNS 或 hosts 解析地址，跳过 TeamSpeak 昵称、SRV 和 TSDNS 查询 |
 | `nickname` | `NoneBot` | 服务器显示昵称 |
 | `channel_id` | 无 | 正整数。省略时跟随当前频道 |
+| `server_token` | 无 | 登录时提交给服务器的一次性权限密钥 |
+| `server_query` | 无 | 独立的 ServerQuery 管理账号配置 |
 | `server_password` | 无 | 服务器密码 |
 | `channel_password` | 无 | 目标频道密码 |
 | `identity_file` | `.teamspeak/<self_id>.identity` | 相对于工作目录或使用绝对路径 |
@@ -20,11 +40,9 @@ TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"127.0.0.1:9987","channel_id":2}]
 | `connect_timeout` | 20 | 连接超时秒数 |
 | `reconnect_interval` | 5 | 重试初始间隔秒数，连续失败时翻倍，通常上限 60 秒 |
 
-每个客户端同时只在一个频道。指定频道后，如果机器人被移走，其他频道的文字收发会停用，私聊仍可用。监听多个频道时，为每个客户端配置不同的标识、昵称和身份文件。
+只收发消息时可省略 `server_token` 和 `server_query`。需要授予权限或连接独立管理账号时，参见[管理员与 ServerQuery](admin.md)。
 
-身份文件包含私钥，首次生成后会复用。请备份它，避免提交身份文件、密码和含配置的调试日志。更换身份或跨 TS3、TS6 迁移后，请重新核对 UID 权限。
-
-## 本机和 Docker 互联
+## Docker 部署
 
 根据 **Bot 所在的网络** 选择地址。示例假设 TeamSpeak 监听 UDP 9987，宿主机映射为 `10087:9987/udp`。
 
@@ -61,7 +79,7 @@ docker compose -f compose.yaml -f compose.network.yaml up -d --build
 docker compose -f compose.yaml -f compose.network.yaml logs -f bot
 ```
 
-不同 Compose 项目也可以共用这个网络。若已有服务只连接 Docker 默认的 `bridge`，可用 `docker network create voice-net` 创建网络，再用 `docker network connect --alias teamspeak voice-net ts-server` 追加连接，并将 `TS_NETWORK` 改成 `voice-net`。长期部署建议在服务端 Compose 文件中也声明该网络，以便重建时自动加入。
+如果两个服务来自不同 Compose 项目，让它们加入同一用户自定义网络，并将 `TS_NETWORK` 设置为该网络名。
 
 [Docker 服务间通信](https://docs.docker.com/compose/how-tos/networking/)使用容器内的 UDP 端口，不依赖宿主机端口映射。Bot 主动建立连接，回包走同一个 UDP 套接字，无需为 Bot 配置 `ports`。登录后可在同一频道发送 `@NoneBot /ping` 验证收发。
 
@@ -76,14 +94,30 @@ docker compose logs -f bot
 
 镜像运行 `examples/bot.py`，默认身份文件保存在挂载到 `/app/.teamspeak` 的 `identities` 命名卷。重建容器时保持 Compose 项目名和 `self_id` 不变，避免用 `down -v` 删除身份卷。已有本地身份需要单独迁移并允许容器用户 UID 10001 读写，镜像不会打包本机的私钥或 `.env`。
 
-## 已验证的服务器
+### 在容器中使用 SSH Query {#docker-ssh}
 
-以下版本均通过频道和私聊双向收发测试。连接时自动识别版本，可通过 `bot.server_version` 查看。
+先按[主机公钥校验](admin.md#host-keys)准备 `known_hosts`。在仓库根目录创建 `compose.query.yaml`，将文件只读挂载给 Bot。
 
-| 服务端 | 构建号 | 测试频道 |
-| --- | --- | --- |
-| TS3 3.13.9 | 1794240694 | 默认频道、同时启用服务器密码和频道密码的非默认频道 |
-| TS3 3.13.8 | 1779874471 | 默认频道 |
-| TS6 6.0.0-beta15 | 1796926782 | 指定非默认频道 |
+```yaml
+services:
+  bot:
+    volumes:
+      - ./known_hosts:/app/known_hosts:ro
+```
 
-其他版本未验证。遇到错误 `781` 时，检查目标频道编号和频道密码。
+把下列设置合并到 `.env`，在同一网络内使用服务名。确保容器用户能读取文件，公钥记录中的地址与 `server_query.host` 和端口匹配。
+
+```dotenv
+TS_NETWORK=voice_default
+TEAMSPEAK_CLIENTS=[{"self_id":"demo","address":"teamspeak:9987","direct":true,"server_query":{"host":"teamspeak","password":"替换为 Query 密码","server_id":1,"known_hosts":"/app/known_hosts"}}]
+```
+
+```sh
+docker compose -f compose.yaml -f compose.network.yaml -f compose.query.yaml up -d --build
+```
+
+仓库镜像默认只运行 `/ping` 示例。启用 Query 后还需加载调用管理接口的插件，才能执行管理命令。
+
+## 能连接 Query 但机器人无法上线
+
+分别检查语音 UDP 和 Query TCP。SSH 登录成功只能说明管理端口可达。若 Bot 在宿主机运行，先确认发布规则含 `/udp`，再检查 Docker 虚拟机是否把 UDP 端口转发到了宿主机。也可以将 Bot 和服务端放入同一 Docker 网络，直接连接服务名和容器端口。

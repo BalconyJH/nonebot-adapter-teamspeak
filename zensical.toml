@@ -1,13 +1,14 @@
 [project]
 site_url = "https://balconyjh.github.io/nonebot-adapter-teamspeak/"
 site_name = "NoneBot TeamSpeak"
-site_description = "NoneBot TeamSpeak 适配器 0.1.0 中文文档"
+site_description = "NoneBot TeamSpeak 适配器中文文档，包含消息收发、Docker 部署和 ServerQuery 管理"
 use_directory_urls = false
 
 nav = [
   { "快速开始" = "index.md" },
-  { "配置与兼容性" = "configuration.md" },
-  { "插件接口" = "api.md" },
+  { "配置与 Docker 部署" = "configuration.md" },
+  { "管理员与 ServerQuery" = "admin.md" },
+  { "插件 API" = "api.md" },
 ]
 
 [project.theme]
@@ -35,6 +36,7 @@ toggle.name = "切换到浅色模式"
 
 [project.markdown_extensions]
 tables = {}
+attr_list = {}
 toc.permalink = true
 pymdownx.highlight = {}
 pymdownx.superfences = {}
