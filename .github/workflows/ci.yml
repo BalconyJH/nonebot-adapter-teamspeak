@@ -57,7 +57,10 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
-          enable-cache: true
+          # Static checks, docs and packaging run concurrently with different dependencies.
+          enable-cache: ${{ github.job != 'rust' }}
+          cache-dependency-glob: uv.lock
+          cache-suffix: ${{ github.job }}
       - name: Check release tag
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
@@ -164,6 +167,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: tests
       - &download-wheel
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

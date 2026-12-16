@@ -19,6 +19,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: tests
       - name: Check server settings
         env:
           TS_TEST_ADDRESS: ${{ secrets.TS_TEST_ADDRESS }}
