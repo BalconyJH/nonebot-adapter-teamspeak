@@ -14,6 +14,8 @@ from pytest_mock import MockerFixture, MockType
 from nonebot.adapters.teamspeak import (
     Adapter,
     Bot,
+    Channel,
+    ChannelClient,
     ClientConfig,
     Config,
     MessageEvent,
@@ -207,3 +209,66 @@ async def test_queued_query_rechecks_session(
         with pytest.raises(NetworkError):
             await task
     execute.assert_not_called()
+
+
+async def test_channel_queries_and_invalid_uid(connection: tuple[Bot, MockType]) -> None:
+    bot, session = connection
+    session.channels.return_value = [(1, 0, "Lobby"), (42, 1, "BotRoom")]
+    session.channel_clients.return_value = [(1, "Bot", "bot"), (9, "Alice", "peer")]
+    assert await bot.get_channel_list() == [Channel(1, 0, "Lobby"), Channel(42, 1, "BotRoom")]
+    assert await bot.get_channel_clients() == [
+        ChannelClient(1, "Bot", "bot"),
+        ChannelClient(9, "Alice", "peer"),
+    ]
+    with pytest.raises(TypeError, match="UID"):
+        await bot.call_api("send_private_message", client_id=9, message="hi", uid=123)
+
+
+async def test_event_skip_and_handler_error(
+    connection: tuple[Bot, MockType], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bot, session = connection
+    delivered: asyncio.Queue[str] = asyncio.Queue()
+
+    async def dispatch(_: Bot, event: MessageEvent) -> None:
+        text = event.get_plaintext()
+        if text == "boom":
+            raise RuntimeError("handler failed")
+        await delivered.put(text)
+
+    monkeypatch.setattr(bot_module, "handle_event", dispatch)
+    # Self message is filtered out by make_event (returns None).
+    session.inbox.put_nowait((42, 2, bot.client_id, "bot", "Bot", "self"))
+    session.inbox.put_nowait((42, 1, 9, "peer", "Alice", "boom"))
+    session.inbox.put_nowait((42, 1, 9, "peer", "Alice", "after"))
+    assert await asyncio.wait_for(delivered.get(), 3) == "after"
+
+
+async def test_close_failure_still_reconnects(connection: tuple[Bot, MockType]) -> None:
+    bot, session = connection
+    session.close.side_effect = RuntimeError("close failed")
+    session.inbox.put_nowait(None)
+    reconnected = await asyncio.wait_for(session.connected.get(), 3)
+    assert reconnected is not bot
+
+
+async def test_run_exits_on_identity_or_config_error(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = ClientConfig(self_id="demo", address="localhost", reconnect_interval=0.01)
+    config = Config(teamspeak_clients=[client])
+    monkeypatch.setattr(adapter_module, "get_plugin_config", mocker.Mock(return_value=config))
+    driver = Driver(Env(), NoneBotConfig(_env_file=None))
+    adapter = Adapter(driver)
+
+    connect = mocker.patch.object(_native, "connect", new_callable=mocker.AsyncMock)
+    monkeypatch.setattr(
+        adapter_module, "load_identity", mocker.Mock(side_effect=OSError("unreadable"))
+    )
+    await adapter._run(client)
+    connect.assert_not_awaited()
+
+    monkeypatch.setattr(adapter_module, "load_identity", mocker.Mock(return_value="identity"))
+    connect.side_effect = ValueError("invalid identity")
+    await adapter._run(client)
+    connect.assert_awaited_once()
