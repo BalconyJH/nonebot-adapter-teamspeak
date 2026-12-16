@@ -54,7 +54,7 @@ extend-exclude = ["build", "site", "target"]
 
 [tool.ruff.lint]
 select = [
-    "E", "F", "W", "I", "N", "UP", "YTT", "ASYNC", "S", "B", "A", "C4",
+    "E", "F", "W", "I", "N", "UP", "YTT", "ANN", "ASYNC", "S", "B", "A", "C4",
     "DTZ", "T10", "FA", "ICN", "PIE", "T20", "PYI", "Q", "RSE", "RET",
     "SIM", "TID", "PTH", "PGH", "FLY", "PERF", "FURB", "RUF",
 ]
@@ -79,7 +79,7 @@ indent-style = "space"
 include = ["nonebot", "tests", "examples"]
 
 [tool.ty.rules]
-deprecated = "ignore"
+all = "error"
 
 [tool.pyrefly]
 preset = "strict"
