@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
 import re
 from typing import override
 
@@ -88,14 +87,9 @@ class PrivateMessageEvent(MessageEvent):
 
 def _strip_channel_address(
     text: str,
-    nicknames: Iterable[str],
+    nicknames: set[str],
 ) -> tuple[str, bool]:
-    candidates = sorted(
-        {nickname for nickname in nicknames if nickname},
-        key=len,
-        reverse=True,
-    )
-    for nickname in candidates:
+    for nickname in sorted(nicknames - {""}, key=len, reverse=True):
         for prefix in (f"@{nickname}", nickname):
             if not text.startswith(prefix):
                 continue
@@ -109,35 +103,32 @@ def _strip_channel_address(
 
 
 def make_event(
-    *,
-    self_id: str,
-    client_id: int,
     channel_id: int,
     target_mode: int,
     invoker_id: int,
     invoker_uid: str,
     invoker_name: str,
     text: str,
+    *,
+    self_id: str,
+    client_id: int,
     nicknames: set[str],
+    pinned_channel: int | None = None,
 ) -> MessageEvent | None:
     """构造 TeamSpeak 消息事件，忽略机器人自身和非私聊/频道消息。"""
 
     if invoker_id == client_id:
         return None
-    if target_mode not in {_PRIVATE_MODE, _CHANNEL_MODE}:
-        return None
-
-    original_message = Message(text)
-    to_me = target_mode == _PRIVATE_MODE
-    event_class: type[MessageEvent]
-
     if target_mode == _CHANNEL_MODE:
-        processed_text, to_me = _strip_channel_address(text, nicknames)
-        message = Message(processed_text)
+        if pinned_channel is not None and pinned_channel != channel_id:
+            return None
+        processed, to_me = _strip_channel_address(text, nicknames)
         event_class = ChannelMessageEvent
-    else:
-        message = original_message.copy()
+    elif target_mode == _PRIVATE_MODE:
+        processed, to_me = text, True
         event_class = PrivateMessageEvent
+    else:
+        return None
 
     return event_class(
         self_id=self_id,
@@ -147,7 +138,7 @@ def make_event(
         invoker_id=invoker_id,
         invoker_uid=invoker_uid,
         invoker_name=invoker_name,
-        message=message,
-        original_message=original_message,
+        message=Message(processed),
+        original_message=Message(text),
         to_me=to_me,
     )

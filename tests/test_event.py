@@ -65,3 +65,25 @@ def test_text_segments() -> None:
         validate({"type": "image"})
     with pytest.raises(ValueError, match=r"data\.text"):
         validate({"type": "text", "data": {"text": None}})
+
+
+def test_pinned_channel_filters_only_channel_messages() -> None:
+    def make(mode: int) -> MessageEvent | None:
+        return make_event(
+            99,
+            mode,
+            3,
+            "uid",
+            "Alice",
+            "hi",
+            self_id="demo",
+            client_id=1,
+            nicknames={"Bot"},
+            pinned_channel=42,
+        )
+
+    assert make(2) is None
+    event = make(1)
+    assert isinstance(event, PrivateMessageEvent)
+    event.message.clear()
+    assert str(event.original_message) == "hi"

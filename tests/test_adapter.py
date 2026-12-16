@@ -158,3 +158,42 @@ async def test_client_admin(connection: tuple[Bot, MockType]) -> None:
     session.command.side_effect = RuntimeError("denied")
     with pytest.raises(ActionFailed):
         await bot.client_command("banlist")
+
+
+async def test_disconnect_cancels_pending_events(
+    connection: tuple[Bot, MockType], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bot, session = connection
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def dispatch(current: Bot, event: MessageEvent) -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    monkeypatch.setattr(bot_module, "handle_event", dispatch)
+    async with asyncio.timeout(3):
+        session.inbox.put_nowait((42, 1, 9, "peer", "Alice", "/wait"))
+        await started.wait()
+        session.inbox.put_nowait(None)
+        await cancelled.wait()
+        assert await session.connected.get() is not bot
+    session.close.assert_awaited_once()
+
+
+async def test_queued_query_rechecks_session(
+    connection: tuple[Bot, MockType], mocker: MockerFixture
+) -> None:
+    bot, session = connection
+    execute = mocker.patch.object(adapter_module.query, "execute")
+    async with asyncio.timeout(3):
+        async with bot._query_lock:
+            task = asyncio.create_task(bot.server_query("serverlist", instance=True))
+            await asyncio.sleep(0)
+            session.inbox.put_nowait(None)
+            await session.connected.get()
+        with pytest.raises(NetworkError):
+            await task
+    execute.assert_not_called()
