@@ -36,11 +36,13 @@ jobs:
         if: inputs.target == 'linux_x86_64'
         id: fingerprint
         run: |
+          uv python install --no-bin 3.12
+          python_bin=$(uv python find --managed-python --no-project 3.12)
           {
             echo "$ImageOS"
             rustc -Vv
             uv --version
-            "$(uv python find 3.12)" -V
+            "$python_bin" -V
             git ls-tree HEAD -- Cargo.toml Cargo.lock src nonebot pyproject.toml uv.lock \
               MANIFEST.in README.md LICENSE .python-version .github/workflows/{build,ci}.yml
           } | sha256sum | awk '{print "key=" $1}' >> "$GITHUB_OUTPUT"
