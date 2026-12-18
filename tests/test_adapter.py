@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
+from typing import override
 
 from nonebot.config import Config as NoneBotConfig
 from nonebot.config import Env
@@ -24,6 +25,7 @@ from nonebot.adapters.teamspeak import (
 )
 from nonebot.adapters.teamspeak import adapter as adapter_module
 from nonebot.adapters.teamspeak import bot as bot_module
+from nonebot.adapters.teamspeak.event import make_event
 
 
 @pytest_asyncio.fixture(loop_scope="function")
@@ -87,6 +89,16 @@ async def connection(
         session.close.assert_awaited_once()
 
 
+def test_explicit_identity_skips_localstore(mocker: MockerFixture) -> None:
+    client = ClientConfig(self_id="demo", address="localhost", identity=SecretStr("identity"))
+    mocker.patch.object(
+        adapter_module, "get_plugin_config", return_value=Config(teamspeak_clients=[client])
+    )
+    require = mocker.patch.object(adapter_module, "require")
+    Adapter(Driver(Env(), NoneBotConfig(_env_file=None)))
+    require.assert_not_called()
+
+
 async def test_dispatch_and_reply(
     connection: tuple[Bot, MockType], mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -109,6 +121,37 @@ async def test_dispatch_and_reply(
     session.send_channel.assert_awaited_once_with(42, "@Alice pong")
     session.send_private.assert_awaited_once_with(9, "pong", "peer")
     assert before.await_count == after.await_count == 2
+
+
+async def test_reject_unroutable_replies(connection: tuple[Bot, MockType]) -> None:
+    class CustomMessageEvent(MessageEvent):
+        @override
+        def get_session_id(self) -> str:
+            return self.self_id
+
+    bot, session = connection
+    event = make_event(
+        42,
+        2,
+        9,
+        "peer",
+        "Alice",
+        "ping",
+        self_id=bot.self_id,
+        client_id=bot.client_id,
+        nicknames={"Bot"},
+    )
+    assert event is not None
+    with pytest.raises(ValueError, match="addressed to this bot"):
+        await bot.send(event.model_copy(update={"self_id": "other"}), "pong")
+    with pytest.raises(ActionFailed, match="earlier connection"):
+        await bot.send(event.model_copy(update={"client_id": 99}), "pong")
+    custom = CustomMessageEvent.model_validate(event.model_dump())
+    assert custom.get_event_name() == "message"
+    with pytest.raises(ValueError, match="Unknown TeamSpeak message type"):
+        await bot.send(custom, "pong")
+    session.send_channel.assert_not_awaited()
+    session.send_private.assert_not_awaited()
 
 
 async def test_reconnect(connection: tuple[Bot, MockType]) -> None:
@@ -159,6 +202,9 @@ async def test_private_message_api(app: App, mocker: MockerFixture) -> None:
 
 async def test_client_admin(connection: tuple[Bot, MockType]) -> None:
     bot, session = connection
+    with pytest.raises(ValueError, match="Empty privilege key"):
+        await bot.use_privilege_key("  ")
+    session.command.assert_not_awaited()
     await bot.use_privilege_key("abc+/=")
     session.command.assert_awaited_once_with(r"privilegekeyuse token=abc+\/=")
     await bot.client_command("clientmove", {"cid": 2}, rows=[{"clid": 3}, {"clid": 4}])

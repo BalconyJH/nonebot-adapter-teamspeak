@@ -19,6 +19,10 @@ def test_command_escaping() -> None:
     assert _parse(encoded.partition(" ")[2]) == {"msg": value}
 
 
+def test_parse_ignores_extra_spaces_but_keeps_empty_values() -> None:
+    assert _parse(" clid=9  nickname= ") == {"clid": "9", "nickname": ""}
+
+
 def test_unescape_preserves_literal_backslashes() -> None:
     assert _parse("msg=\\\\s\\q\\") == {"msg": "\\s\\q\\"}
     with pytest.raises(ValueError, match="NUL"):
