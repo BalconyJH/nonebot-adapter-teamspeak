@@ -1,12 +1,13 @@
-import asyncio
-from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any, Literal, Unpack, overload, override
+from __future__ import annotations
 
-from nonebot.exception import ActionFailed
+import asyncio
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+import re
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, Unpack, overload, override
+
 from nonebot.message import handle_event
 
-from nonebot.adapters import Adapter as BaseAdapter
 from nonebot.adapters import Bot as BaseBot
 from nonebot.adapters import Event as BaseEvent
 from nonebot.adapters import Message as BaseMessage
@@ -14,8 +15,50 @@ from nonebot.adapters import MessageSegment as BaseSegment
 
 from ._native import Session
 from .event import ChannelMessageEvent, MessageEvent, PrivateMessageEvent
+from .exception import ActionFailed
+from .message import Message
 from .types import ChannelMessageArgs, CommandArgs, Params, PrivateMessageArgs, QueryArgs, Rows
 from .types import Content as Content
+
+if TYPE_CHECKING:
+    from .adapter import Adapter
+
+_ADDRESS_SEPARATOR = re.compile(r"^[\s,，:：;；]+")
+
+
+def _strip_prefix(event: ChannelMessageEvent, prefixes: Iterable[str]) -> bool:
+    text = event.message.extract_plain_text()
+    for prefix in prefixes:
+        if not text.startswith(prefix):
+            continue
+        remainder = text[len(prefix) :]
+        separator = _ADDRESS_SEPARATOR.match(remainder)
+        if not remainder:
+            event.message = Message("")
+            event.to_me = True
+            return True
+        if separator:
+            event.message = Message(remainder[separator.end() :])
+            event.to_me = True
+            return True
+    return False
+
+
+def _check_at_me(bot: Bot, event: MessageEvent) -> None:
+    if isinstance(event, PrivateMessageEvent):
+        event.to_me = True
+        return
+    if not isinstance(event, ChannelMessageEvent):
+        return
+    nicknames = sorted({bot.nickname, *bot.config.nickname} - {""}, key=len, reverse=True)
+    _strip_prefix(event, (f"@{name}" for name in nicknames))
+
+
+def _check_nickname(bot: Bot, event: MessageEvent) -> None:
+    if not isinstance(event, ChannelMessageEvent) or event.to_me:
+        return
+    nicknames = sorted({bot.nickname, *bot.config.nickname} - {""}, key=len, reverse=True)
+    _strip_prefix(event, nicknames)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +78,10 @@ class ChannelClient:
 class Bot(BaseBot):
     """一个 TeamSpeak 登录会话。断线重连后会获得新的 Bot 对象。"""
 
-    def __init__(self, adapter: BaseAdapter, self_id: str, session: Session) -> None:
+    # NoneBot BaseBot types adapter as the base Adapter; narrow it for TeamSpeak plugins.
+    adapter: Adapter  # pyrefly: ignore[bad-override-mutable-attribute]  # ty: ignore[incompatible-mutable-override]
+
+    def __init__(self, adapter: Adapter, self_id: str, session: Session) -> None:
         super().__init__(adapter, self_id)
         self._session = session
         self._query_lock = asyncio.Lock()
@@ -43,6 +89,15 @@ class Bot(BaseBot):
         self.client_id: int = session.client_id
         self.uid: str = session.uid
         self.server_version: str = session.server_version
+
+    @override
+    def __getattr__(self, name: str) -> NoReturn:
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+        raise NotImplementedError(
+            f"'{type(self).__name__}' does not support dynamic API attribute '{name}'; "
+            "use an explicit method or call_api()"
+        )
 
     @property
     def channel_id(self) -> int:
@@ -53,6 +108,8 @@ class Bot(BaseBot):
         return self._session.nickname
 
     async def handle_event(self, event: MessageEvent) -> None:
+        _check_at_me(self, event)
+        _check_nickname(self, event)
         await handle_event(self, event)
 
     @overload
@@ -100,7 +157,7 @@ class Bot(BaseBot):
         if not isinstance(event, MessageEvent) or event.self_id != self.self_id:
             raise ValueError("Expected a TeamSpeak message addressed to this bot")
         if event.client_id != self.client_id:
-            raise ActionFailed(self.type, "Event belongs to an earlier connection")
+            raise ActionFailed("Event belongs to an earlier connection")
         if isinstance(event, PrivateMessageEvent):
             await self.send_private_message(
                 event.invoker_id, str(message), uid=event.invoker_uid or None

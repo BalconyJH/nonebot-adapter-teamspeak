@@ -1,5 +1,6 @@
 """Type-check public plugin usage without connecting to a server."""
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Literal, assert_type, get_overloads, get_type_hints
 
 from nonebot.adapters.teamspeak import (
@@ -14,13 +15,16 @@ from nonebot.adapters.teamspeak import (
     Params,
     PrivateMessageEvent,
     Rows,
+    Text,
     _native,
 )
 from nonebot.adapters.teamspeak.types import QueryArgs
 
 
 def test_call_api_signatures() -> None:
-    assert get_type_hints(Bot.__init__)["session"] is _native.Session
+    hints = get_type_hints(Bot.__init__, localns={"Adapter": Adapter})
+    assert hints["adapter"] is Adapter
+    assert hints["session"] is _native.Session
     assert get_overloads(Bot.call_api)
     assert QueryArgs.__required_keys__ == {"command"}
     assert QueryArgs.__optional_keys__ == {"params", "rows", "flags", "instance"}
@@ -35,9 +39,14 @@ if TYPE_CHECKING:
         api: str,
     ) -> None:
         assert_type(Adapter.get_name(), Literal["TeamSpeak"])
+        assert_type(bot.adapter, Adapter)
         assert_type(bot.client_id, int)
         assert_type(bot.uid, str)
         assert_type(bot.server_version, str)
+        assert_type(event.time, datetime)
+        assert_type(event.message_id, str)
+        assert_type(event.reply, None)
+        assert_type(MessageSegment.text("hello"), Text)
         assert_type(event.get_type(), Literal["message"])
         assert_type(event.get_message(), Message)
         assert_type(event.original_message[0], MessageSegment)

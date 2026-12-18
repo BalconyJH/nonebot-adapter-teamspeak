@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from pydantic import TypeAdapter
 import pytest
 
@@ -7,6 +9,7 @@ from nonebot.adapters.teamspeak import (
     MessageEvent,
     MessageSegment,
     PrivateMessageEvent,
+    Text,
 )
 from nonebot.adapters.teamspeak.event import make_event
 
@@ -23,27 +26,20 @@ def event_for(
         invoker_uid=uid,
         invoker_name="<red>Alice</red>",
         text=text,
-        nicknames={"Bot"},
     )
 
 
-@pytest.mark.parametrize(
-    ("text", "expected", "addressed"),
-    [
-        ("@Bot， /ping", "/ping", True),
-        ("Bot: [B]hello[/B]", "[B]hello[/B]", True),
-        ("@Bot", "", True),
-        ("Botany", "Botany", False),
-    ],
-)
-def test_channel_address(text: str, expected: str, addressed: bool) -> None:
-    event = event_for(text)
+def test_channel_event_fields() -> None:
+    event = event_for("@Bot /ping")
     assert isinstance(event, ChannelMessageEvent)
+    assert isinstance(event.time, datetime) and event.time.tzinfo is UTC
+    assert event.message_id == ""
+    assert event.reply is None
     assert event.get_type() == "message"
     assert event.get_event_name() == "channel_message"
-    assert event.get_plaintext() == expected
-    assert event.is_tome() is addressed
-    assert str(event.original_message) == text
+    assert event.get_plaintext() == "@Bot /ping"
+    assert event.is_tome() is False
+    assert str(event.original_message) == "@Bot /ping"
     assert event.get_session_id() == "bot:100:channel:42:user:alice"
 
 
@@ -62,11 +58,16 @@ def test_ignore_self_and_broadcast() -> None:
 
 
 def test_text_segments() -> None:
-    message = MessageSegment.text("hello") + " world"
+    seg = MessageSegment.text("hello")
+    assert isinstance(seg, Text)
+    assert str(seg) == "hello"
+    message = seg + " world"
     assert isinstance(message, Message)
     assert str(message) == "hello world"
     validate = TypeAdapter(Message).validate_python
-    assert validate({"type": "text", "data": {"text": "hello"}}) == Message("hello")
+    validated = validate({"type": "text", "data": {"text": "hello"}})
+    assert validated == Message("hello")
+    assert isinstance(validated[0], Text)
     with pytest.raises(ValueError, match="Unsupported"):
         validate({"type": "image"})
     with pytest.raises(ValueError, match=r"data\.text"):
@@ -84,7 +85,6 @@ def test_pinned_channel_filters_only_channel_messages() -> None:
             "hi",
             self_id="demo",
             client_id=1,
-            nicknames={"Bot"},
             pinned_channel=42,
         )
 

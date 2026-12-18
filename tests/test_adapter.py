@@ -13,6 +13,9 @@ import pytest_asyncio
 from pytest_mock import MockerFixture, MockType
 
 from nonebot.adapters.teamspeak import (
+    ActionFailed as TSActionFailed,
+)
+from nonebot.adapters.teamspeak import (
     Adapter,
     Bot,
     Channel,
@@ -20,8 +23,15 @@ from nonebot.adapters.teamspeak import (
     ClientConfig,
     Config,
     MessageEvent,
+    TeamSpeakAdapterException,
     _native,
     query,
+)
+from nonebot.adapters.teamspeak import (
+    ApiNotAvailable as TSApiNotAvailable,
+)
+from nonebot.adapters.teamspeak import (
+    NetworkError as TSNetworkError,
 )
 from nonebot.adapters.teamspeak import adapter as adapter_module
 from nonebot.adapters.teamspeak import bot as bot_module
@@ -139,7 +149,6 @@ async def test_reject_unroutable_replies(connection: tuple[Bot, MockType]) -> No
         "ping",
         self_id=bot.self_id,
         client_id=bot.client_id,
-        nicknames={"Bot"},
     )
     assert event is not None
     with pytest.raises(ValueError, match="addressed to this bot"):
@@ -296,6 +305,63 @@ async def test_close_failure_still_reconnects(connection: tuple[Bot, MockType]) 
     session.inbox.put_nowait(None)
     reconnected = await asyncio.wait_for(session.connected.get(), 3)
     assert reconnected is not bot
+
+
+@pytest.mark.parametrize(
+    ("text", "expected", "addressed"),
+    [
+        ("@Bot， /ping", "/ping", True),
+        ("Bot: [B]hello[/B]", "[B]hello[/B]", True),
+        ("@Bot", "", True),
+        ("Botany", "Botany", False),
+    ],
+)
+async def test_handle_event_strips_channel_address(
+    connection: tuple[Bot, MockType],
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    expected: str,
+    addressed: bool,
+) -> None:
+    _, session = connection
+    seen: asyncio.Queue[MessageEvent] = asyncio.Queue()
+
+    async def dispatch(_: Bot, event: MessageEvent) -> None:
+        await seen.put(event)
+
+    monkeypatch.setattr(bot_module, "handle_event", dispatch)
+    session.inbox.put_nowait((42, 2, 9, "peer", "Alice", text))
+    event = await asyncio.wait_for(seen.get(), 3)
+    assert event.get_plaintext() == expected
+    assert event.is_tome() is addressed
+    assert str(event.original_message) == text
+
+
+async def test_bot_getattr_and_adapter_exceptions(connection: tuple[Bot, MockType]) -> None:
+    bot, _ = connection
+    with pytest.raises(NotImplementedError):
+        _ = bot.unknown_dynamic_api
+    with pytest.raises(AttributeError):
+        _ = bot.__nonexistent_dunder__
+
+    with pytest.raises(ApiNotAvailable) as api_err:
+        await bot.call_api("unknown")
+    assert isinstance(api_err.value, TSApiNotAvailable)
+    assert isinstance(api_err.value, TeamSpeakAdapterException)
+    assert "unknown" in repr(api_err.value)
+
+    with pytest.raises(ActionFailed) as action_err:
+        await bot.send_channel_message("hello", channel_id=43)
+    assert isinstance(action_err.value, TSActionFailed)
+    assert isinstance(action_err.value, TeamSpeakAdapterException)
+    assert "current channel" in repr(action_err.value)
+
+    net_err = TSNetworkError("lost")
+    assert isinstance(net_err, NetworkError)
+    assert isinstance(net_err, TeamSpeakAdapterException)
+    assert "lost" in repr(net_err)
+    detailed = TSActionFailed("denied", code=2568, command="serverlist")
+    assert "2568" in repr(detailed) and "serverlist" in repr(detailed)
 
 
 async def test_run_exits_on_identity_or_config_error(

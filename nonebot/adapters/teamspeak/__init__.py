@@ -4,11 +4,14 @@ from .adapter import Adapter
 from .bot import Bot, Channel, ChannelClient
 from .config import ClientConfig, Config, ServerQueryConfig
 from .event import ChannelMessageEvent, Event, MessageEvent, PrivateMessageEvent
-from .message import Message, MessageSegment
+from .exception import ActionFailed, ApiNotAvailable, NetworkError, TeamSpeakAdapterException
+from .message import Message, MessageSegment, Text
 from .types import Content, Params, Rows
 
 __all__ = [
+    "ActionFailed",
     "Adapter",
+    "ApiNotAvailable",
     "Bot",
     "Channel",
     "ChannelClient",
@@ -20,8 +23,11 @@ __all__ = [
     "Message",
     "MessageEvent",
     "MessageSegment",
+    "NetworkError",
     "Params",
     "PrivateMessageEvent",
     "Rows",
     "ServerQueryConfig",
+    "TeamSpeakAdapterException",
+    "Text",
 ]

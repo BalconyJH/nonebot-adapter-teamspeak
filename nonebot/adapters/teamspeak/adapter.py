@@ -1,10 +1,9 @@
 import asyncio
-from typing import Literal, Protocol, cast, override
+from typing import Literal, cast, override
 
 import anyio
 from nonebot.drivers import Driver
-from nonebot.exception import ActionFailed, ApiNotAvailable, NetworkError
-from nonebot.utils import escape_tag, logger_wrapper
+from nonebot.utils import escape_tag
 from pydantic import SecretStr
 
 from nonebot import get_plugin_config, require
@@ -15,14 +14,9 @@ from . import _native, query
 from .bot import Bot, Channel, ChannelClient
 from .config import ClientConfig, Config, load_identity
 from .event import MessageEvent, make_event
+from .exception import ActionFailed, ApiNotAvailable, NetworkError
 from .types import QueryArgs, Rows
-
-
-class _Logger(Protocol):
-    def __call__(self, level: str, message: str, exception: Exception | None = None) -> None: ...
-
-
-log: _Logger = cast(_Logger, logger_wrapper("TeamSpeak"))
+from .utils import log
 
 
 def _secret(value: SecretStr | None) -> str | None:
@@ -119,7 +113,6 @@ class Adapter(BaseAdapter):
                             self_id=bot.self_id,
                             client_id=bot.client_id,
                             pinned_channel=config.channel_id,
-                            nicknames={bot.nickname, *self.config.nickname},
                         )
                     except (TypeError, ValueError) as exc:
                         log("WARNING", f"{bot.self_id} 跳过无法解析的事件（{type(exc).__name__}）")
@@ -137,7 +130,7 @@ class Adapter(BaseAdapter):
             loop = asyncio.get_running_loop()
             await asyncio.sleep(max(0, bot._next_query - loop.time()))
             if self.bots.get(bot.self_id) is not bot:
-                raise NetworkError(self.get_name(), "TeamSpeak session disconnected")
+                raise NetworkError("TeamSpeak session disconnected")
             bot._next_query = loop.time() + 1
             return await query.execute(self._clients[bot.self_id], command, instance)
 
@@ -146,7 +139,7 @@ class Adapter(BaseAdapter):
         self, bot: BaseBot, api: str, **data: object
     ) -> list[Channel] | list[ChannelClient] | Rows | None:
         if not isinstance(bot, Bot) or self.bots.get(bot.self_id) is not bot:
-            raise NetworkError(self.get_name(), "TeamSpeak session disconnected")
+            raise NetworkError("TeamSpeak session disconnected")
         log("DEBUG", f"{bot.self_id} 调用 API {escape_tag(api)}")
         session = bot._session
         if api == "get_channel_list":
@@ -168,7 +161,7 @@ class Adapter(BaseAdapter):
                 return await session.command(command)
 
             if api not in {"send_private_message", "send_channel_message"}:
-                raise ApiNotAvailable(self.get_name(), api)
+                raise ApiNotAvailable(api)
             text = str(data["message"])
             if not text or "\x00" in text:
                 raise ValueError("TeamSpeak messages must be non-empty and contain no NUL")
@@ -185,11 +178,11 @@ class Adapter(BaseAdapter):
             channel_id = bot.channel_id
             expected = data.get("channel_id")
             if expected is not None and expected != channel_id:
-                raise ActionFailed(self.get_name(), "Cannot send outside the current channel")
+                raise ActionFailed("Cannot send outside the current channel")
             await session.send_channel(channel_id, text)
             return None
         except OSError as exc:
             message = "TeamSpeak command failed" if api == "client_command" else str(exc)
-            raise NetworkError(self.get_name(), message) from exc
+            raise NetworkError(message) from exc
         except RuntimeError as exc:
-            raise ActionFailed(self.get_name(), str(exc)) from exc
+            raise ActionFailed(str(exc)) from exc
