@@ -6,6 +6,18 @@
 
 # NoneBot Adapter TeamSpeak
 
+[![PyPI 版本](https://img.shields.io/pypi/v/nonebot-adapter-teamspeak?logo=pypi&logoColor=white)](https://pypi.org/project/nonebot-adapter-teamspeak/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](#快速开始)
+[![CI 状态](https://img.shields.io/github/actions/workflow/status/BalconyJH/nonebot-adapter-teamspeak/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/BalconyJH/nonebot-adapter-teamspeak/actions/workflows/ci.yml?query=branch%3Amain)
+[![Codecov 覆盖率](https://img.shields.io/codecov/c/github/BalconyJH/nonebot-adapter-teamspeak/main?label=Codecov&logo=codecov&logoColor=white)](https://app.codecov.io/gh/BalconyJH/nonebot-adapter-teamspeak)
+[![NoneBot 2.5+](https://img.shields.io/badge/NoneBot-2.5%2B-EA5252)](https://nonebot.dev/)
+[![许可证](https://img.shields.io/github/license/BalconyJH/nonebot-adapter-teamspeak)](LICENSE)
+
+[![类型检查：ty 和 Pyrefly](https://img.shields.io/badge/types-ty%20%2B%20Pyrefly-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![格式检查：Ruff 和 rustfmt](https://img.shields.io/badge/format-Ruff%20%2B%20rustfmt-654FF0?logo=ruff&logoColor=white)](.github/workflows/ci.yml)
+[![文档部署](https://img.shields.io/github/deployments/BalconyJH/nonebot-adapter-teamspeak/github-pages?label=docs&logo=githubpages&logoColor=white)](https://balconyjh.github.io/nonebot-adapter-teamspeak/)
+[![本地检查：prek](https://img.shields.io/badge/hooks-prek-F05032?logo=git&logoColor=white)](.pre-commit-config.yaml)
+
 让 NoneBot2 以独立客户端加入 TeamSpeak 频道，响应频道消息和私聊。
 
 [安装与运行](#快速开始) · [配置与 Docker 部署](docs/configuration.md) · [服务器管理](docs/admin.md) · [插件 API](docs/api.md) · [PyPI](https://pypi.org/project/nonebot-adapter-teamspeak/)
