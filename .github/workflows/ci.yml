@@ -176,12 +176,36 @@ jobs:
           path: wheelhouse
       - run: uv sync --locked --no-install-project
       - run: uv pip install --no-deps wheelhouse/*.whl
-      - run: uv run --no-sync pytest -q -rs --maxfail=1 --cov=nonebot.adapters.teamspeak --cov-report=term-missing --cov-report=xml
+      - run: uv run --no-sync pytest -q -rs --maxfail=1 --cov=nonebot.adapters.teamspeak --cov-branch --cov-report=term-missing --cov-report=xml
+      - name: Map installed wheel paths to repository sources
+        run: |
+          sed -i 's|filename="\.venv/lib/python[^/]*/site-packages/|filename="|g' coverage.xml
+          grep -q 'filename="nonebot/adapters/teamspeak/' coverage.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.python }}
           path: coverage.xml
           if-no-files-found: error
+
+  codecov:
+    name: Upload Python coverage
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: coverage-*
+          path: reports
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          directory: reports
+          fail_ci_if_error: true
 
   noneload:
     name: Noneload / Python ${{ matrix.python }}
