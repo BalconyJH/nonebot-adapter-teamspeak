@@ -5,10 +5,9 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 import re
 
-from nonebot.exception import ActionFailed, NetworkError
-
 from . import _native
 from .config import ClientConfig, ServerQueryConfig, split_address
+from .exception import ActionFailed, NetworkError
 from .types import Params as Params
 from .types import Rows as Rows
 
@@ -77,7 +76,12 @@ async def _exchange(
                 if not code.isdecimal():
                     raise ConnectionError
                 if code != "0":
-                    raise ActionFailed("TeamSpeak", f"ServerQuery {cmd.split()[0]} error {code}")
+                    command_name = cmd.split()[0]
+                    raise ActionFailed(
+                        f"ServerQuery {command_name} error {code}",
+                        code=int(code),
+                        command=command_name,
+                    )
                 break
             if line and not line.startswith("notify"):
                 result.extend(_parse(row) for row in line.split("|"))
@@ -103,9 +107,9 @@ async def _ssh(query: ServerQueryConfig, commands: list[str]) -> Rows:
         ):
             return await _exchange(proc.stdin.write, proc.stdout.readline, commands)
     except asyncssh.PermissionDenied:
-        raise ActionFailed("TeamSpeak", "ServerQuery SSH authentication failed") from None
+        raise ActionFailed("ServerQuery SSH authentication failed") from None
     except asyncssh.Error as exc:
-        raise NetworkError("TeamSpeak", f"ServerQuery failed ({type(exc).__name__})") from None
+        raise NetworkError(f"ServerQuery failed ({type(exc).__name__})") from None
 
 
 async def _raw(query: ServerQueryConfig, commands: list[str]) -> Rows:
@@ -129,7 +133,7 @@ async def _raw(query: ServerQueryConfig, commands: list[str]) -> Rows:
 async def execute(config: ClientConfig, command: str, instance: bool) -> Rows:
     query = config.server_query
     if query is None:
-        raise ActionFailed("TeamSpeak", "ServerQuery is not configured")
+        raise ActionFailed("ServerQuery is not configured")
     commands = [command]
     if not instance:
         target = (
@@ -143,4 +147,4 @@ async def execute(config: ClientConfig, command: str, instance: bool) -> Rows:
         async with asyncio.timeout(query.timeout):
             return await transport(query, commands)
     except (OSError, ValueError) as exc:
-        raise NetworkError("TeamSpeak", f"ServerQuery failed ({type(exc).__name__})") from None
+        raise NetworkError(f"ServerQuery failed ({type(exc).__name__})") from None

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Self, override
+from typing import override
 
 from nonebot.adapters import Message as BaseMessage
 from nonebot.adapters import MessageSegment as BaseMessageSegment
@@ -15,9 +15,9 @@ class MessageSegment(BaseMessageSegment["Message"]):
     def get_message_class(cls) -> type[Message]:
         return Message
 
-    @classmethod
-    def text(cls, text: str) -> Self:
-        return cls(type="text", data={"text": text})
+    @staticmethod
+    def text(text: str) -> Text:
+        return Text("text", {"text": text})
 
     @override
     def __str__(self) -> str:
@@ -29,13 +29,24 @@ class MessageSegment(BaseMessageSegment["Message"]):
 
     @classmethod
     @override
-    def _validate(cls, value: object) -> Self:
+    def _validate(cls, value: object) -> Text:
         segment = super()._validate(value)
         if not segment.is_text():
             raise ValueError(f"Unsupported message segment type: {segment.type!r}")
-        if not isinstance(segment.data, dict) or not isinstance(segment.data.get("text"), str):
+        if not isinstance(segment.data, dict):
             raise ValueError("A text segment requires a string in data.text")
-        return segment
+        text = segment.data.get("text")
+        if not isinstance(text, str):
+            raise ValueError("A text segment requires a string in data.text")
+        return Text("text", {"text": text})
+
+
+class Text(MessageSegment):
+    """TeamSpeak 纯文本消息段。"""
+
+    @override
+    def __str__(self) -> str:
+        return str(self.data["text"])
 
 
 class Message(BaseMessage[MessageSegment]):
