@@ -1,7 +1,7 @@
 [project]
 name = "nonebot-adapter-teamspeak"
 description = "TeamSpeak channel and private text chat adapter for NoneBot2"
-version = "0.2.0"
+version = "0.2.1"
 requires-python = ">=3.12"
 readme = "README.md"
 dependencies = [
