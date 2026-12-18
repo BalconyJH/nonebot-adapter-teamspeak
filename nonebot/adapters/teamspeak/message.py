@@ -33,10 +33,9 @@ class MessageSegment(BaseMessageSegment["Message"]):
         segment = super()._validate(value)
         if not segment.is_text():
             raise ValueError(f"Unsupported message segment type: {segment.type!r}")
-        if not isinstance(segment.data, dict):
-            raise ValueError("A text segment requires a string in data.text")
-        text = segment.data.get("text")
-        if not isinstance(text, str):
+        if not isinstance(segment.data, dict) or not isinstance(
+            text := segment.data.get("text"), str
+        ):
             raise ValueError("A text segment requires a string in data.text")
         return Text("text", {"text": text})
 

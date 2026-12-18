@@ -58,6 +58,7 @@ def test_ignore_self_and_broadcast() -> None:
 
 
 def test_text_segments() -> None:
+    assert str(MessageSegment("text", {"text": "raw"})) == "raw"
     seg = MessageSegment.text("hello")
     assert isinstance(seg, Text)
     assert str(seg) == "hello"

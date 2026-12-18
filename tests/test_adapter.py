@@ -133,13 +133,16 @@ async def test_dispatch_and_reply(
     assert before.await_count == after.await_count == 2
 
 
-async def test_reject_unroutable_replies(connection: tuple[Bot, MockType]) -> None:
+async def test_reject_unroutable_replies(
+    connection: tuple[Bot, MockType], monkeypatch: pytest.MonkeyPatch
+) -> None:
     class CustomMessageEvent(MessageEvent):
         @override
         def get_session_id(self) -> str:
             return self.self_id
 
     bot, session = connection
+    assert Adapter.get_name() == "TeamSpeak"
     event = make_event(
         42,
         2,
@@ -157,6 +160,14 @@ async def test_reject_unroutable_replies(connection: tuple[Bot, MockType]) -> No
         await bot.send(event.model_copy(update={"client_id": 99}), "pong")
     custom = CustomMessageEvent.model_validate(event.model_dump())
     assert custom.get_event_name() == "message"
+    handled: list[MessageEvent] = []
+
+    async def record(_: Bot, incoming: MessageEvent) -> None:
+        handled.append(incoming)
+
+    monkeypatch.setattr(bot_module, "handle_event", record)
+    await bot.handle_event(custom)
+    assert handled == [custom] and not custom.is_tome()
     with pytest.raises(ValueError, match="Unknown TeamSpeak message type"):
         await bot.send(custom, "pong")
     session.send_channel.assert_not_awaited()
