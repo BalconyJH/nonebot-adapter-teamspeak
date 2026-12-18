@@ -49,6 +49,8 @@ nb adapter install nonebot-adapter-teamspeak
 
 ### 2. 配置服务器
 
+本适配器通过内嵌客户端（UDP）和可选 ServerQuery（SSH / Raw TCP）连接 TeamSpeak，**不依赖 HTTP 或 WebSocket 驱动器**，可搭配任意 NoneBot2 驱动器运行（纯 TeamSpeak 机器人可设置 `DRIVER=~none`）。
+
 在项目的 `.env` 中添加一行，把 `address` 换成服务器地址和语音 UDP 端口。
 
 ```dotenv
