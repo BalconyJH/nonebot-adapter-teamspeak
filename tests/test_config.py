@@ -22,6 +22,7 @@ from nonebot.adapters.teamspeak.config import ClientConfig, Config, load_identit
         {"address": "host:65536"},
         {"address": "[::1]extra:9987"},
         {"address": "extra[::1]"},
+        {"address": "user@[::1]"},
         {"address": "https://host"},
         {"channel_id": 0},
         {"channelid": 2},
@@ -173,6 +174,44 @@ def test_identity_rejects_symlink(tmp_path: Path, mocker: MockerFixture) -> None
     client = ClientConfig(self_id="bot", address="localhost", identity_file=path)
     with pytest.raises(ValueError, match="symlink"):
         load_identity(client, mocker.Mock())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires symlinks")
+def test_identity_rejects_symlink_directory(tmp_path: Path, mocker: MockerFixture) -> None:
+    directory = tmp_path / "link"
+    directory.symlink_to(tmp_path, target_is_directory=True)
+    client = ClientConfig(
+        self_id="bot", address="localhost", identity_file=directory / "bot.identity"
+    )
+    generate = mocker.Mock()
+    with pytest.raises(ValueError, match="directory must not be a symlink"):
+        load_identity(client, generate)
+    generate.assert_not_called()
+    assert not (tmp_path / "bot.identity").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires a character device")
+def test_identity_rejects_device(mocker: MockerFixture) -> None:
+    client = ClientConfig(self_id="bot", address="localhost", identity_file=Path(os.devnull))
+    generate = mocker.Mock()
+    with pytest.raises(ValueError, match="Not a regular identity file"):
+        load_identity(client, generate)
+    generate.assert_not_called()
+
+
+def test_empty_generated_identity_is_not_saved(tmp_path: Path) -> None:
+    path = tmp_path / "bot.identity"
+    client = ClientConfig(self_id="bot", address="localhost", identity_file=path)
+    with pytest.raises(ValueError, match="Generated identity must not be empty"):
+        load_identity(client, lambda level: "  ")
+    assert not path.exists()
+
+
+async def test_direct_dns_empty_result(mocker: MockerFixture) -> None:
+    client = ClientConfig(self_id="bot", address="teamspeak", direct=True)
+    mocker.patch.object(asyncio.get_running_loop(), "getaddrinfo", return_value=[])
+    with pytest.raises(OSError, match="No UDP address for teamspeak"):
+        await client.connect_address()
 
 
 async def test_direct_service_re_resolves_on_reconnect(mocker: MockerFixture) -> None:

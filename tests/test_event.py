@@ -5,6 +5,7 @@ from nonebot.adapters.teamspeak import (
     ChannelMessageEvent,
     Message,
     MessageEvent,
+    MessageSegment,
     PrivateMessageEvent,
 )
 from nonebot.adapters.teamspeak.event import make_event
@@ -38,6 +39,8 @@ def event_for(
 def test_channel_address(text: str, expected: str, addressed: bool) -> None:
     event = event_for(text)
     assert isinstance(event, ChannelMessageEvent)
+    assert event.get_type() == "message"
+    assert event.get_event_name() == "channel_message"
     assert event.get_plaintext() == expected
     assert event.is_tome() is addressed
     assert str(event.original_message) == text
@@ -59,6 +62,9 @@ def test_ignore_self_and_broadcast() -> None:
 
 
 def test_text_segments() -> None:
+    message = MessageSegment.text("hello") + " world"
+    assert isinstance(message, Message)
+    assert str(message) == "hello world"
     validate = TypeAdapter(Message).validate_python
     assert validate({"type": "text", "data": {"text": "hello"}}) == Message("hello")
     with pytest.raises(ValueError, match="Unsupported"):
