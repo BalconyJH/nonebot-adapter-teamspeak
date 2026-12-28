@@ -223,7 +223,7 @@ jobs:
           files=(wheelhouse/*.whl)
           test "${#files[@]}" = 1 && test -f "${files[0]}" || exit 1
           echo "path=${files[0]}" >> "$GITHUB_OUTPUT"
-      - uses: BalconyJH/noneload@7af465a7f2d2fa2f7c227dc1fd9c065eed674109 # v1.0.1
+      - uses: BalconyJH/noneload@e069679e66c5456155ee360caafc8e4e7912914a # v1.0.2
         with:
           python-version: ${{ matrix.python }}
           package: ${{ steps.wheel.outputs.path }}
